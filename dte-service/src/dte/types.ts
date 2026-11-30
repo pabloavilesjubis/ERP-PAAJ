@@ -355,14 +355,12 @@ export interface AnulacionEvento {
     fecEmi: string;
     montoIva: number;
     codigoGeneracionR: string | null;  // DTE de reemplazo (opcional)
-    tipoDocumento: string;
-    numDocumento: string;
-    nombre: string;
-    // El schema del MH NO acepta null para telefono/correo en `documento`:
-    // o se incluye como string válido, o se omite el campo. Por eso son
-    // opcionales aquí — el builder los omite cuando no hay valor.
-    telefono?: string;
-    correo?: string;
+    tipoDocumento: string | null;
+    numDocumento: string | null;
+    nombre: string | null;
+    // El MH exige ambos campos presentes; null si el DTE original no los traía
+    telefono: string | null;
+    correo: string | null;
   };
   motivo: {
     tipoAnulacion: TipoAnulacion;

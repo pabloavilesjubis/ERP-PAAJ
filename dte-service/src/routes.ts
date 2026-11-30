@@ -197,8 +197,7 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, storage: Stora
         || !partial.numeroControl || !partial.fecEmi || partial.montoIva === undefined
         || !partial.tipoAnulacion || !partial.motivoAnulacion
         || !partial.nombreResponsable || !partial.tipDocResponsable || !partial.numDocResponsable
-        || !partial.nombreSolicita || !partial.tipDocSolicita || !partial.numDocSolicita
-        || !partial.tipoDocumentoReceptor || !partial.numDocumentoReceptor || !partial.nombreReceptor) {
+        || !partial.nombreSolicita || !partial.tipDocSolicita || !partial.numDocSolicita) {
       throw new ValidationError('Faltan campos obligatorios para anular');
     }
     const evento = buildAnulacion(cfg, partial as AnulacionInput);

@@ -13,9 +13,10 @@ export interface AnulacionInput {
   montoIva: number;
 
   /** Receptor del DTE original (necesario para que el MH pueda identificarlo). */
-  tipoDocumentoReceptor: string;   // '13'=DUI, '36'=NIT, '37'=otro
-  numDocumentoReceptor: string;
-  nombreReceptor: string;
+  /** null cuando el DTE original no tenía receptor (factura a consumidor anónimo). */
+  tipoDocumentoReceptor: string | null;   // '13'=DUI, '36'=NIT, '37'=otro
+  numDocumentoReceptor: string | null;
+  nombreReceptor: string | null;
   telefonoReceptor?: string;
   correoReceptor?: string;
 
@@ -58,7 +59,8 @@ export function buildAnulacion(cfg: Config, input: AnulacionInput): AnulacionEve
       nit: cfg.MH_NIT,
       nombre: cfg.EMISOR_NOMBRE,
       tipoEstablecimiento: cfg.EMISOR_TIPO_ESTABLECIMIENTO,
-      nomEstablecimiento: cfg.EMISOR_NOMBRE_COMERCIAL ?? null,
+      // El MH rechaza null: sin nombre comercial va la razón social
+      nomEstablecimiento: cfg.EMISOR_NOMBRE_COMERCIAL || cfg.EMISOR_NOMBRE,
       codEstableMH: null,
       codEstable: cfg.PUNTO_VENTA_ESTABLECIMIENTO,
       codPuntoVentaMH: null,
@@ -74,13 +76,13 @@ export function buildAnulacion(cfg: Config, input: AnulacionInput): AnulacionEve
       fecEmi: input.fecEmi,
       montoIva: input.montoIva,
       codigoGeneracionR: input.codigoGeneracionReemplazo ?? null,
-      tipoDocumento: input.tipoDocumentoReceptor,
-      numDocumento: input.numDocumentoReceptor,
-      nombre: input.nombreReceptor,
-      // Schema MH: documento.telefono y documento.correo deben ser string (no null)
-      // o estar AUSENTES. Por eso conditional spread en vez de `?? null`.
-      ...(input.telefonoReceptor ? { telefono: input.telefonoReceptor } : {}),
-      ...(input.correoReceptor ? { correo: input.correoReceptor } : {}),
+      // Deben coincidir con el receptor del DTE original (null si era consumidor anónimo)
+      tipoDocumento: input.tipoDocumentoReceptor || null,
+      numDocumento: input.numDocumentoReceptor || null,
+      nombre: input.nombreReceptor || null,
+      // El MH exige que teléfono y correo estén siempre presentes (null si el original no los tenía)
+      telefono: input.telefonoReceptor || null,
+      correo: input.correoReceptor || null,
     },
     motivo: {
       tipoAnulacion: input.tipoAnulacion,

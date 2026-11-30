@@ -484,11 +484,12 @@ export function AnularModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const sinReceptor = !receptorOriginal && !desdeVenta && !editarReceptor;
   const docPersona = docResp.replace(/\D/g, '');
   const tipoDocPersona = docPersona.length === 14 ? '36' : '13';
   const valid = motivo.trim().length >= 5 && nombreResp.trim().length >= 3
     && (docPersona.length === 9 || docPersona.length === 14)
-    && recepTipoDoc && recepNumDoc.trim().length >= 3 && recepNombre.trim().length >= 5;
+    && (sinReceptor || (recepTipoDoc && recepNumDoc.trim().length >= 3 && recepNombre.trim().length >= 5));
 
   async function ejecutar() {
     if (!valid) return;
@@ -504,9 +505,10 @@ export function AnularModal({
         montoIva: dte.montoIva,
         // Estos 3 deben coincidir EXACTAMENTE con lo que el MH almacenó del
         // DTE original — los traemos pre-llenados del JWS pero editables.
-        tipoDocumentoReceptor: recepTipoDoc,
-        numDocumentoReceptor: recepNumDoc,
-        nombreReceptor: recepNombre,
+        // Factura a consumidor anónimo: el MH espera el receptor vacío, igual que en el original
+        ...(sinReceptor
+          ? { tipoDocumentoReceptor: null, numDocumentoReceptor: null, nombreReceptor: null }
+          : { tipoDocumentoReceptor: recepTipoDoc, numDocumentoReceptor: recepNumDoc, nombreReceptor: recepNombre }),
         // El MH exige teléfono y correo si el DTE original los traía
         ...(receptorOriginal?.telefono ? { telefonoReceptor: receptorOriginal.telefono } : {}),
         ...(receptorOriginal?.correo ? { correoReceptor: receptorOriginal.correo } : {}),
@@ -578,10 +580,10 @@ export function AnularModal({
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
           <div>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>Receptor del documento</div>
-            <strong>{recepNombre}</strong>
+            <strong>{sinReceptor ? 'Consumidor final (sin datos)' : recepNombre}</strong>
             <div className="muted" style={{ fontSize: 'var(--text-xs)' }}>
-              {({ '13': 'DUI', '36': 'NIT', '02': 'Carnet de residente', '03': 'Pasaporte', '37': 'Documento' } as Record<string, string>)[recepTipoDoc] ?? 'Doc.'} {recepNumDoc}
-              {' · '}{receptorOriginal ? 'tomado del DTE firmado' : desdeVenta ? 'tomado de la venta' : 'consumidor final sin datos'}
+              {sinReceptor ? 'La factura se emitió sin datos del cliente; así se manda la anulación' : <>{({ '13': 'DUI', '36': 'NIT', '02': 'Carnet de residente', '03': 'Pasaporte', '37': 'Documento' } as Record<string, string>)[recepTipoDoc] ?? 'Doc.'} {recepNumDoc}
+              {' · '}{receptorOriginal ? 'tomado del DTE firmado' : desdeVenta ? 'tomado de la venta' : 'consumidor final sin datos'}</>}
             </div>
           </div>
           {!editarReceptor && (

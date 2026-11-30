@@ -66,37 +66,25 @@
 				},
 				"codEstableMH": {
 					"description": "Codigo, Numero o Identificador de establecimiento por MH",
-					"type": [
-						"string",
-						"null"
-					],
+					"type": ["string", "null"],
 					"maxLength": 4,
 					"minLength": 4
 				},
 				"codEstable": {
 					"description": "Codigo, Numero o Identificador de establecimiento por Contribuyente",
-					"type": [
-						"string",
-						"null"
-					],
+					"type": ["string", "null"],
 					"minLength": 1,
 					"maxLength": 10
 				},
 				"codPuntoVentaMH": {
 					"description": "Codigo, Numero o Identificador de punto de venta por MH",
-					"type": [
-						"string",
-						"null"
-					],
+					"type": ["string", "null"],
 					"maxLength": 4,
 					"minLength": 4
 				},
 				"codPuntoVenta": {
 					"description": "Codigo, Numero o Identificador de punto de venta por Contribuyente",
-					"type": [
-						"string",
-						"null"
-					],
+					"type": ["string", "null"],
 					"maxLength": 15,
 					"minLength": 1
 				},
@@ -126,19 +114,7 @@
 					"type": "string",
 					"description": "Tipo de documento",
 					"pattern": "^0[0-9]|1[0-5]$",
-					"enum": ["01",
-						"03",
-						"04",
-						"05",
-						"06",
-						"07",
-						"08",
-						"09",
-						"10",
-						"11",
-						"14",
-						"15"
-					]
+					"enum": ["01", "03", "04", "05", "06", "07", "08", "09", "10", "11", "14", "15"]
 				},
 				"codigoGeneracion": {
 					"type": "string",
@@ -181,18 +157,18 @@
 					"pattern": "^[A-F0-9]{8}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{4}-[A-F0-9]{12}$"
 				},
 				"tipoDocumento": {
-					"type": "string",
+					"type": ["string", "null"],
 					"description": "Tipo documento de identificación CAT-22: 36 - NIT, 13 - DUI, 02 - Carnet de residente, 03 - PASAPORTE, 37 - OTRO",
-					"enum": ["36", "13", "02", "03", "37"]
+					"enum": ["36", "13", "02", "03", "37", null]
 				},
 				"numDocumento": {
-					"type": "string",
+					"type": ["string", "null"],
 					"description": "Número de documento de Identificación ",
 					"minLength": 3,
 					"maxLength": 20
 				},
 				"nombre": {
-					"type": "string",
+					"type": ["string", "null"],
 					"description": "Nombre/Denominacion/Razon social",
 					"maxLength": 200,
 					"minLength": 5
@@ -205,14 +181,14 @@
 					"pattern": "^[0-9+;]{8,50}$"
 				},
 				"correo": {
-					"type": "string",
+					"type": ["string", "null"],
 					"description": "Correo electronico del receptor",
 					"format": "email",
 					"maxLength": 100
 				}
 			},
 			"additionalProperties": false,
-			"required": ["tipoDte", "codigoGeneracion", "selloRecibido", "numeroControl", "fecEmi", "montoIva", "codigoGeneracionR", "tipoDocumento", "numDocumento", "nombre"]
+			"required": ["tipoDte", "codigoGeneracion", "selloRecibido", "numeroControl", "fecEmi", "montoIva", "codigoGeneracionR", "tipoDocumento", "numDocumento", "nombre", "telefono", "correo"]
 		},
 		"motivo": {
 			"description": "Datos del motivo de Invalidacion",
@@ -264,61 +240,65 @@
 					"maxLength": 20
 				}
 			},
-			"allOf": [{
-				"if": {
-					"properties": {
-						"tipoAnulacion": {
-							"const": 3
+			"allOf": [
+				{
+					"if": {
+						"properties": {
+							"tipoAnulacion": {
+								"const": 3
+							}
 						}
-					}
-				},
-				"then": {
-					"properties": {
-						"motivoAnulacion": {
-							"type": "string"
+					},
+					"then": {
+						"properties": {
+							"motivoAnulacion": {
+								"type": "string"
+							}
 						}
 					}
 				}
-			}],
+			],
 			"additionalProperties": false,
 			"required": ["tipoAnulacion", "motivoAnulacion", "nombreResponsable", "tipDocResponsable", "numDocResponsable", "nombreSolicita", "tipDocSolicita", "numDocSolicita"]
 		}
 	},
-	"allOf": [{
-		"if": {
-			"properties": {
-				"motivo": {
-					"properties": {
-						"tipoAnulacion": {
-							"const": 2
+	"allOf": [
+		{
+			"if": {
+				"properties": {
+					"motivo": {
+						"properties": {
+							"tipoAnulacion": {
+								"const": 2
+							}
 						}
 					}
 				}
-			}
-		},
-		"then": {
-			"properties": {
-				"documento": {
-					"properties": {
-						"codigoGeneracionR": {
-							"type": "null"
+			},
+			"then": {
+				"properties": {
+					"documento": {
+						"properties": {
+							"codigoGeneracionR": {
+								"type": "null"
+							}
 						}
 					}
 				}
-			}
-		},
-		"else": {
-			"properties": {
-				"documento": {
-					"properties": {
-						"codigoGeneracionR": {
-							"type": "string"
+			},
+			"else": {
+				"properties": {
+					"documento": {
+						"properties": {
+							"codigoGeneracionR": {
+								"type": "string"
+							}
 						}
 					}
 				}
 			}
 		}
-	}],
+	],
 	"additionalProperties": false,
 	"required": ["identificacion", "emisor", "documento", "motivo"]
 }
