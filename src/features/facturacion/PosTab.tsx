@@ -165,6 +165,10 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
   }, [baseClientes, tipoDte]);
 
   const cliente = clientesElegibles.find(c => c.id === clienteId) ?? null;
+  // Cliente con NRC en factura de consumidor final: casi siempre debía ser CCF. Se pide confirmación.
+  const fcfAContribuyente = tipoDte === 'fcf' && !!cliente?.nrc?.trim();
+  const [fcfConfirmada, setFcfConfirmada] = useState(false);
+  useEffect(() => { setFcfConfirmada(false); }, [clienteId, tipoDte]);
   // Precios llevados a la convención del documento (precio + IVA / IVA incluido)
   const dteLines = lineasParaDte(cart, tipoDte);
   const totals = calcCartTotals(dteLines, tipoDte);
@@ -475,6 +479,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
 
   const canEmit = cart.length > 0
     && !emitting
+    && (!fcfAContribuyente || fcfConfirmada)
     && (tipoDte === 'fcf' || cliente !== null)
     // Bloqueo duro: si el tipo no está sembrado en dte-service, NO emitir.
     // El usuario debe ir a CorrelativosTab a sembrar primero.
@@ -849,6 +854,20 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
           </div>
         </div>
 
+        {fcfAContribuyente && (
+          <div className="banner banner-warning" style={{ display: 'flex', flexDirection: 'column', gap: 6, fontSize: 'var(--text-sm)' }}>
+            <strong>{cliente!.nombre} tiene NRC: normalmente se le emite Crédito Fiscal (CCF).</strong>
+            <span>Vas a emitir una <strong>Factura de Consumidor Final</strong>: no le da crédito fiscal y queda en ventas al consumidor.</span>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <Button size="sm" onClick={() => { setTipoDte('ccf'); setResult(null); setError(null); }}>Cambiar a CCF</Button>
+              <label style={{ display: 'flex', gap: 6, alignItems: 'center', cursor: 'pointer' }}>
+                <input type="checkbox" checked={fcfConfirmada} onChange={e => setFcfConfirmada(e.target.checked)} />
+                Sí, emitir factura de consumidor
+              </label>
+            </div>
+          </div>
+        )}
+
         <Button
           onClick={emit}
           disabled={!canEmit}
@@ -857,7 +876,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
         >
           {emitting
             ? 'Emitiendo…'
-            : `Emitir ${tipoDte.toUpperCase()} · ${fmt(totals.total)}`}
+            : `Emitir ${{ fcf: 'Factura Consumidor (FCF)', ccf: 'Crédito Fiscal (CCF)', fse: 'Sujeto Excluido (FSE)', nc: 'Nota de Crédito (NC)' }[tipoDte] ?? tipoDte.toUpperCase()} · ${fmt(totals.total)}`}
         </Button>
 
         {/* Estado dte-service */}
