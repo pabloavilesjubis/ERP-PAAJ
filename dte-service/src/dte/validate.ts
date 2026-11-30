@@ -13,6 +13,7 @@ const SCHEMA_FILES = {
   ccf: 'fe-ccf-v3.json',
   nc: 'fe-nc-v3.json',
   fse: 'fe-fse-v1.json',
+  fex: 'fe-fex-v1.json',
   anulacion: 'anulacion-schema-v2.json',
   contingencia: 'contingencia-schema-v3.json',
 } as const;

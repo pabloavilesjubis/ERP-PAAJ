@@ -11,7 +11,7 @@
  */
 
 export type Ambiente = '00' | '01';
-export type TipoDte = '01' | '03' | '05' | '14';
+export type TipoDte = '01' | '03' | '05' | '11' | '14';
 export type TipoModelo = 1 | 2;          // 1=normal, 2=batch
 export type TipoOperacion = 1 | 2;       // 1=normal, 2=contingencia
 export type CondicionOperacion = 1 | 2 | 3;  // 1=contado, 2=crédito, 3=otro

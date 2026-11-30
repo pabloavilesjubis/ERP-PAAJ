@@ -56,7 +56,7 @@ const CompleteBody = z.object({
     emisor_cod_punto_venta_mh: z.string().regex(/^[A-Z0-9]{4}$/).nullable().optional(),
   }),
   correlativos: z.array(z.object({
-    tipo_dte: z.enum(['01', '03', '05', '14']),
+    tipo_dte: z.enum(['01', '03', '05', '11', '14']),
     ultimo_consumido: z.number().int().min(0),
   })),
 });

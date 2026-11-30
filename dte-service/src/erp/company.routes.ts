@@ -29,7 +29,7 @@ const GeneralBody = z.object({
   nombre_comercial: z.string().trim().nullable().optional().transform(v => v || null),
 });
 
-const TIPOS = ['01', '03', '05', '14'] as const;
+const TIPOS = ['01', '03', '05', '11', '14'] as const;
 
 async function audit(tenantId: number, userId: string, event: string, payload: unknown): Promise<void> {
   await query(`INSERT INTO audit_events (tenant_id, user_id, event_type, payload) VALUES ($1, $2, $3, $4::JSONB)`,

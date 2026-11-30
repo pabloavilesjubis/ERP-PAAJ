@@ -5,6 +5,7 @@ import { buildCcf, type CcfInput } from '../dte/builders/ccf.js';
 import { buildFcf, type FcfInput } from '../dte/builders/fcf.js';
 import { buildFse, type FseInput } from '../dte/builders/fse.js';
 import { buildNc, type NcInput } from '../dte/builders/nc.js';
+import { buildFex, type FexInput } from '../dte/builders/fex.js';
 import { buildAnulacion, type AnulacionInput } from '../dte/builders/anulacion.js';
 import { firmar } from '../signing/firmador.js';
 import { annulDte } from '../mh/annul.js';
@@ -29,17 +30,18 @@ import { query } from '../db/client.js';
  * El namespace queda en `/t/:slug/...` o `/v2/...` (a elección del montaje).
  */
 
-const TIPO_VERSION: Record<'fcf' | 'ccf' | 'nc' | 'fse', { tipoDte: string; version: number }> = {
+const TIPO_VERSION: Record<'fcf' | 'ccf' | 'nc' | 'fse' | 'fex', { tipoDte: string; version: number }> = {
   fcf: { tipoDte: '01', version: 1 },
   ccf: { tipoDte: '03', version: 3 },
   nc: { tipoDte: '05', version: 3 },
   fse: { tipoDte: '14', version: 1 },
+  fex: { tipoDte: '11', version: 1 },
 };
 
-const TIPO_TO_CODIGO = { fcf: '01', ccf: '03', nc: '05', fse: '14' } as const;
+const TIPO_TO_CODIGO = { fcf: '01', ccf: '03', nc: '05', fse: '14', fex: '11' } as const;
 
 const EmitBody = z.object({
-  tipo: z.enum(['fcf', 'ccf', 'nc', 'fse']),
+  tipo: z.enum(['fcf', 'ccf', 'nc', 'fse', 'fex']),
   data: z.record(z.unknown()),
 });
 
@@ -126,6 +128,7 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
         case 'ccf': dte = buildCcf(tenantCfg, dataWithConsecutivo as unknown as CcfInput); break;
         case 'nc': dte = buildNc(tenantCfg, dataWithConsecutivo as unknown as NcInput); break;
         case 'fse': dte = buildFse(tenantCfg, dataWithConsecutivo as unknown as FseInput); break;
+        case 'fex': dte = buildFex(tenantCfg, dataWithConsecutivo as unknown as FexInput); break;
       }
 
       // Protección dura
@@ -311,9 +314,9 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
     const seededBy = req.auth?.email ?? 'admin';
     const out = [];
     for (const item of body.items) {
-      if (!item.tipo_dte || !['01', '03', '05', '14'].includes(item.tipo_dte)) continue;
+      if (!item.tipo_dte || !['01', '03', '05', '11', '14'].includes(item.tipo_dte)) continue;
       if (typeof item.ultimo_consumido !== 'number' || item.ultimo_consumido < 0) continue;
-      const rec = await correlativos.sembrar(tenantId, item.tipo_dte as '01' | '03' | '05' | '14', item.ultimo_consumido, seededBy);
+      const rec = await correlativos.sembrar(tenantId, item.tipo_dte as '01' | '03' | '05' | '11' | '14', item.ultimo_consumido, seededBy);
       out.push({ tipo_dte: rec.tipo_dte, seeded: rec.seeded, ultimo_consumido: rec.ultimo_consumido });
     }
     return reply.send({ resultados: out });

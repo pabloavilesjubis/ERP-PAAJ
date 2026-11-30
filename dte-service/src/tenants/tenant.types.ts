@@ -73,7 +73,7 @@ export interface User {
 
 export interface CorrelativoRow {
   tenant_id: number;
-  tipo_dte: '01' | '03' | '05' | '14';
+  tipo_dte: '01' | '03' | '05' | '11' | '14';
   seeded: boolean;
   seeded_at: string | null;
   seeded_by: string | null;

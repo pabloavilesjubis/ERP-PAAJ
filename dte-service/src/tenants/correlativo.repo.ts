@@ -16,7 +16,7 @@ import type { CorrelativoRow } from './tenant.types.js';
  *   - sembrar idempotente (solo sube `ultimo_consumido`, nunca baja)
  */
 
-type TipoDte = '01' | '03' | '05' | '14';
+type TipoDte = '01' | '03' | '05' | '11' | '14';
 
 interface CorrelativoDbRow {
   tenant_id: number | string;       // pg devuelve bigint como string
@@ -71,7 +71,7 @@ export async function listAll(tenantId: number): Promise<CorrelativoRow[]> {
     [tenantId],
   );
   // Asegurar 4 tipos, completando con placeholders los que no existan.
-  const TIPOS: TipoDte[] = ['01', '03', '05', '14'];
+  const TIPOS: TipoDte[] = ['01', '03', '05', '11', '14'];
   const byTipo = new Map(res.rows.map(r => [r.tipo_dte, rowToCorrelativo(r)]));
   return TIPOS.map(t => byTipo.get(t) ?? {
     tenant_id: tenantId, tipo_dte: t,
