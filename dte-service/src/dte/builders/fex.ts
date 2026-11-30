@@ -3,7 +3,7 @@ import { buildNumeroControl } from '../numero-control.js';
 import type { CondicionOperacion, PagoEntry } from '../types.js';
 import { buildIdentificacion, emisorFromConfig, round2, totalEnLetras } from './common.js';
 
-/** Receptor en el extranjero (CAT-020 para el país). */
+/** Receptor en el extranjero. codPais: CAT-020 v1.2 (ISO de 2 letras: GT, HN, US…). */
 export interface ReceptorFEX {
   nombre: string;
   codPais: string;

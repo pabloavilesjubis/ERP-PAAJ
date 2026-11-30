@@ -19,7 +19,7 @@ const cfg: Config = {
   STORAGE_DIR: '/tmp/dte-test', BEON_ALLOWED_ORIGINS: '',
 };
 const receptor = {
-  nombre: 'CLIENTE DEL EXTERIOR SA', codPais: '9483', nombrePais: 'Guatemala', complemento: 'Zona 10, Ciudad de Guatemala',
+  nombre: 'CLIENTE DEL EXTERIOR SA', codPais: 'GT', nombrePais: 'Guatemala', complemento: 'Zona 10, Ciudad de Guatemala',
   tipoDocumento: '37', numDocumento: '1234567K', nombreComercial: null, tipoPersona: 2 as const, descActividad: 'Comercio',
   telefono: '50222222222', correo: 'compras@example.com',
 };
