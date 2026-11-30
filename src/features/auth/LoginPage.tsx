@@ -24,7 +24,7 @@ export function LoginPage() {
 
   return (
     <div className="auth-shell">
-      <div className="auth-card">
+      <div className="auth-main"><div className="auth-card">
         <div className="auth-logo"><img src="/assets/logo.svg" alt="ABX Pyme" /></div>
         <div className="auth-title">{mode === 'signin' ? 'Iniciar sesión' : 'Crear cuenta'}</div>
         <div className="auth-subtitle">ERP fiscal — control de ingresos y egresos</div>
@@ -50,6 +50,6 @@ export function LoginPage() {
           </a>
         </div>
       </div>
-    </div>
+    </div></div>
   );
 }

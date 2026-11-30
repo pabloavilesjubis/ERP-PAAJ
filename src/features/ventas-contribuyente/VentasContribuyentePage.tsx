@@ -360,9 +360,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
                 <th>Fecha</th><th>Cliente</th><th>NRC</th><th>Descripción</th>
                 <th className="num">Gravado</th><th className="num">Exento</th>
                 <th className="num">IVA débito</th><th className="num">Retención</th>
-                <th>Nº Control</th>
-                <th>Cód. Generación</th>
-                <th>Sello recepción</th>
+                <th>Documento</th>
                 <th style={{ width: 80 }} />
               </tr>
             </thead>

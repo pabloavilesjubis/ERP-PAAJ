@@ -35,106 +35,92 @@ export function SignInPage() {
   }
 
   return (
-    <div style={{
-      minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-      background: 'linear-gradient(135deg, #f0fdf4 0%, #ecfdf5 100%)', padding: 24,
-    }}>
-      <div style={{
-        background: 'white', borderRadius: 12, padding: 40, width: '100%', maxWidth: 420,
-        boxShadow: '0 4px 24px rgba(0,0,0,0.08)',
-      }}>
-        <h1 style={{ margin: 0, fontSize: 28, fontWeight: 700, letterSpacing: -0.5, color: '#065f46' }}>
+    <div className="auth-shell">
+      <section className="auth-brand" aria-label={env.productName}>
+        <div className="auth-brand-mark">
+          <span className="mk" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#04241A" strokeWidth="2.5" strokeLinecap="round"><path d="M4 7h16" /><path d="M4 12h10" /><path d="M4 17h6" /></svg>
+          </span>
           {env.productName}
-        </h1>
-        <p style={{ marginTop: 4, marginBottom: 28, color: '#6b7280', fontSize: 14 }}>
-          ERP fiscal multi-empresa — facturación electrónica MH.
-        </p>
-
-        <div style={{ display: 'flex', gap: 4, marginBottom: 20, background: '#f3f4f6', borderRadius: 8, padding: 4 }}>
-          {([['signin', 'Ingresar'], ['signup', 'Crear cuenta']] as Array<[Mode, string]>).map(([m, label]) => (
-            <button key={m}
-              type="button"
-              onClick={() => { setMode(m); setError(null); }}
-              style={{
-                flex: 1, padding: '8px 12px', border: 'none', borderRadius: 6, cursor: 'pointer',
-                fontSize: 13, fontWeight: 600,
-                background: mode === m ? 'white' : 'transparent',
-                color: mode === m ? '#065f46' : '#6b7280',
-                boxShadow: mode === m ? '0 1px 3px rgba(0,0,0,0.1)' : 'none',
-              }}>
-              {label}
-            </button>
-          ))}
         </div>
+        <div>
+          <h1>Tus impuestos,<br />al día y sin sorpresas.</h1>
+          <p>Facturación electrónica con Hacienda, IVA, compras y contabilidad de todas tus empresas en un solo lugar.</p>
+        </div>
+        <div className="auth-ledger" aria-hidden="true">
+          <div><span>IVA débito</span><span>ventas × 13%</span></div>
+          <div><span>IVA crédito</span><span style={{ color: '#6EE7B7' }}>− compras con CCF</span></div>
+          <div><span>Pago a cuenta</span><span style={{ color: '#FCD34D' }}>+ 1.75%</span></div>
+          <div style={{ background: 'var(--ink-2)' }}><strong>Total a declarar</strong><strong>calculado por vos</strong></div>
+        </div>
+      </section>
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {mode === 'signup' && (
-            <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <span style={{ fontSize: 13, color: '#374151', fontWeight: 500 }}>Tu nombre</span>
-              <input
-                value={fullName} onChange={e => setFullName(e.target.value)}
-                style={inputStyle}
-                placeholder="Pablo Aviles"
+      <main className="auth-main">
+        <div className="auth-card">
+          <div className="tabs" style={{ display: 'flex', marginBottom: 24 }} role="tablist">
+            {([['signin', 'Ingresar'], ['signup', 'Crear cuenta']] as Array<[Mode, string]>).map(([m, label]) => (
+              <button key={m}
+                type="button" role="tab" aria-selected={mode === m}
+                onClick={() => { setMode(m); setError(null); }}
+                className={`tab${mode === m ? ' active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center', border: 'none', fontFamily: 'inherit', background: mode === m ? undefined : 'transparent' }}>
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className="auth-title">{mode === 'signin' ? 'Ingresá a tu cuenta' : 'Creá tu cuenta'}</div>
+          <div className="auth-subtitle">
+            {mode === 'signin' ? 'ERP fiscal multi-empresa · facturación electrónica MH.' : 'Después vas a registrar tu primera empresa.'}
+          </div>
+
+          <form onSubmit={handleSubmit} className="auth-form">
+            {mode === 'signup' && (
+              <label className="field-group">
+                <span className="field-label">Tu nombre</span>
+                <input className="field-input" style={{ minHeight: 44 }}
+                  value={fullName} onChange={e => setFullName(e.target.value)}
+                  placeholder="Nombre y apellido"
+                />
+              </label>
+            )}
+            <label className="field-group">
+              <span className="field-label">Correo</span>
+              <input className="field-input" style={{ minHeight: 44 }}
+                type="email" required autoComplete="email"
+                value={email} onChange={e => setEmail(e.target.value)}
+                placeholder="nombre@empresa.com"
               />
             </label>
-          )}
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 13, color: '#374151', fontWeight: 500 }}>Email</span>
-            <input
-              type="email" required autoComplete="email"
-              value={email} onChange={e => setEmail(e.target.value)}
-              style={inputStyle}
-              placeholder="vos@empresa.com"
-            />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 13, color: '#374151', fontWeight: 500 }}>Contraseña</span>
-            <input
-              type="password" required
-              autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
-              value={password} onChange={e => setPassword(e.target.value)}
-              style={inputStyle}
-              placeholder={mode === 'signup' ? 'Mínimo 8 caracteres' : '••••••••'}
-              minLength={mode === 'signup' ? 8 : undefined}
-            />
-          </label>
+            <label className="field-group">
+              <span className="field-label">Contraseña</span>
+              <input className="field-input" style={{ minHeight: 44 }}
+                type="password" required
+                autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
+                value={password} onChange={e => setPassword(e.target.value)}
+                placeholder={mode === 'signup' ? 'Mínimo 8 caracteres' : '••••••••'}
+                minLength={mode === 'signup' ? 8 : undefined}
+              />
+            </label>
 
-          {error && (
-            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: 10, borderRadius: 6, fontSize: 13 }}>
-              {error}
-            </div>
-          )}
+            {error && <div className="banner banner-danger">{error}</div>}
 
-          <button type="submit" disabled={loading} style={primaryButtonStyle}>
-            {loading ? 'Procesando…' : (mode === 'signin' ? 'Ingresar' : 'Crear cuenta')}
-          </button>
-        </form>
+            <button type="submit" disabled={loading} className="btn btn-dark btn-block" style={{ minHeight: 48, fontSize: 15, marginTop: 4 }}>
+              {loading ? 'Procesando…' : (mode === 'signin' ? 'Continuar' : 'Crear cuenta')}
+            </button>
+          </form>
 
-        <p style={{ marginTop: 24, fontSize: 12, color: '#9ca3af', textAlign: 'center' }}>
-          {mode === 'signin'
-            ? '¿No tenés cuenta? Cambiá a "Crear cuenta" arriba.'
-            : 'Tu password se guarda hasheada (bcrypt) en nuestro Postgres self-hosted.'}
-        </p>
-        {/* Debug discreto — confirma qué build y qué backend está usando.
-            Útil para troubleshooting de deploy. */}
-        <p style={{
-          marginTop: 8, fontSize: 10, color: '#d1d5db', textAlign: 'center',
-          fontFamily: 'ui-monospace, monospace',
-        }}>
-          build: PIPELINE-ERP-v2 · api: {(import.meta.env.VITE_DTE_SERVICE_URL ?? '(default)').replace(/^https?:\/\//, '')}
-        </p>
-      </div>
+          <p className="auth-footer">
+            {mode === 'signin'
+              ? '¿Primera vez? Elegí «Crear cuenta» arriba.'
+              : 'Tu contraseña se guarda cifrada (bcrypt).'}
+          </p>
+          {/* Debug discreto — confirma qué build y qué backend está usando. */}
+          <p style={{ marginTop: 8, fontSize: 10, color: 'var(--fg-4)', textAlign: 'center', fontFamily: 'var(--font-mono)' }}>
+            build: PIPELINE-ERP-v2 · api: {(import.meta.env.VITE_DTE_SERVICE_URL ?? '(default)').replace(/^https?:\/\//, '')}
+          </p>
+        </div>
+      </main>
     </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  padding: '10px 12px', border: '1px solid #d1d5db', borderRadius: 6,
-  fontSize: 14, outline: 'none',
-};
-
-const primaryButtonStyle: React.CSSProperties = {
-  padding: '12px', background: '#10b981', color: 'white', border: 'none',
-  borderRadius: 6, fontSize: 14, fontWeight: 600, cursor: 'pointer',
-  marginTop: 8,
-};

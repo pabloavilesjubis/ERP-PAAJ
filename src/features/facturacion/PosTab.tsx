@@ -485,8 +485,10 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
     // El usuario debe ir a CorrelativosTab a sembrar primero.
     && seedReady;
 
+  const inCart = (id: string) => cart.some(l => l.producto.id === id);
+
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 420px', gap: 'var(--s-5)' }}>
+    <div className="pos-grid">
       {ncContext && (
         <div style={{
           gridColumn: '1 / -1',
@@ -554,41 +556,36 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
                 onClick={() => addToCart(p)}
                 style={{
                   textAlign: 'left',
-                  padding: 'var(--s-3)',
+                  padding: 16,
                   background: 'var(--surface-1)',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--r-md)',
+                  border: `${inCart(p.id) ? 2 : 1}px solid ${inCart(p.id) ? 'var(--brand-primary)' : 'var(--border)'}`,
+                  borderRadius: 14,
                   cursor: 'pointer',
-                  transition: 'all 0.15s ease',
-                  display: 'flex', flexDirection: 'column', gap: 6,
-                  minHeight: 100,
+                  transition: 'border-color 0.15s ease, transform 0.15s ease',
+                  display: 'flex', flexDirection: 'column', gap: 14,
+                  minHeight: 150, fontFamily: 'inherit', color: 'var(--fg-1)',
                 }}
-                onMouseEnter={e => {
-                  e.currentTarget.style.borderColor = 'var(--brand-primary-500)';
-                  e.currentTarget.style.boxShadow = 'var(--shadow-1)';
-                }}
-                onMouseLeave={e => {
-                  e.currentTarget.style.borderColor = 'var(--border)';
-                  e.currentTarget.style.boxShadow = 'none';
-                }}
+                onMouseEnter={e => { if (!inCart(p.id)) e.currentTarget.style.borderColor = 'var(--brand-primary-300)'; }}
+                onMouseLeave={e => { if (!inCart(p.id)) e.currentTarget.style.borderColor = 'var(--border)'; }}
               >
-                {p.codigo && (
-                  <code style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>
-                    {p.codigo}
-                  </code>
-                )}
-                <div style={{ fontWeight: 500, fontSize: 'var(--text-sm)', flex: 1 }}>{p.nombre}</div>
-                <div style={{
-                  display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
-                }}>
-                  <span style={{
-                    fontSize: 'var(--text-xs)',
-                    color: p.tipo === 'servicio' ? 'var(--brand-primary-700)' : 'var(--fg-3)',
-                  }}>
-                    {p.tipo === 'servicio' ? 'Servicio' : 'Bien'}
+                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%' }}>
+                  <span style={{ width: 40, height: 40, borderRadius: 10, background: p.tipo === 'servicio' ? 'var(--success-bg)' : 'var(--info-bg)', color: p.tipo === 'servicio' ? 'var(--brand-primary-700)' : 'var(--info-text)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name={p.tipo === 'servicio' ? 'briefcase' : 'box'} size={19} />
                   </span>
-                  <strong style={{ fontSize: 'var(--text-md)' }}>{fmt(p.precioUnitario)}</strong>
-                </div>
+                  {p.codigo && (
+                    <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--fg-3)' }}>{p.codigo}</code>
+                  )}
+                </span>
+                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, flex: 1 }}>
+                  <span style={{ fontWeight: 600, fontSize: 15 }}>{p.nombre}</span>
+                  <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{p.tipo === 'servicio' ? 'Servicio' : 'Bien'}</span>
+                </span>
+                <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
+                  <strong className="num" style={{ fontSize: 18, fontWeight: 600, letterSpacing: '-0.02em' }}>{fmt(p.precioUnitario)}</strong>
+                  {inCart(p.id) && (
+                    <span className="badge badge-success">En carrito: {cart.find(l => l.producto.id === p.id)?.cantidad}</span>
+                  )}
+                </span>
               </button>
             ))}
           </div>
@@ -599,15 +596,15 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       <div style={{
         background: 'var(--surface-1)',
         border: '1px solid var(--border)',
-        borderRadius: 'var(--r-lg)',
-        padding: 'var(--s-4)',
+        borderRadius: 18,
+        padding: 20,
         position: 'sticky',
         top: 'var(--s-4)',
         alignSelf: 'flex-start',
         display: 'flex', flexDirection: 'column', gap: 'var(--s-3)',
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <div style={{ fontWeight: 600, fontSize: 'var(--text-md)' }}>Carrito</div>
+          <div style={{ fontWeight: 600, fontSize: 16 }}>{ncContext ? 'Nota de crédito' : 'Nuevo documento'}</div>
           {cart.length > 0 && (
             <button
               onClick={clearCart}
@@ -634,24 +631,27 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
               NC — Nota de Crédito
             </div>
           ) : (
-            <div style={{ display: 'flex', gap: 4 }}>
+            <div role="radiogroup" aria-label="Tipo de documento" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, background: 'var(--surface-3)', borderRadius: 12, padding: 4 }}>
               {(['fcf', 'ccf', 'fse'] as DteTipo[]).map(t => (
                 <button
                   key={t}
+                  type="button"
+                  role="radio"
+                  aria-checked={tipoDte === t}
                   onClick={() => { setTipoDte(t); setResult(null); setError(null); }}
                   style={{
-                    flex: 1,
-                    padding: '8px 4px',
-                    fontSize: 'var(--text-xs)',
-                    fontWeight: 600,
-                    background: tipoDte === t ? 'var(--brand-primary-700)' : 'var(--surface-2)',
-                    color: tipoDte === t ? '#fff' : 'var(--fg-2)',
-                    border: '1px solid ' + (tipoDte === t ? 'var(--brand-primary-700)' : 'var(--border)'),
-                    borderRadius: 'var(--r-md)',
-                    cursor: 'pointer',
+                    minHeight: 44,
+                    border: 0,
+                    borderRadius: 9,
+                    background: tipoDte === t ? 'var(--surface-1)' : 'transparent',
+                    color: tipoDte === t ? 'var(--fg-1)' : 'var(--fg-3)',
+                    boxShadow: tipoDte === t ? '0 1px 3px rgba(14,23,38,.12)' : 'none',
+                    cursor: 'pointer', fontFamily: 'inherit',
+                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
                   }}
                 >
-                  {t.toUpperCase()}
+                  <span style={{ fontSize: 13, fontWeight: 700 }}>{t.toUpperCase()}</span>
+                  <span style={{ fontSize: 10 }}>{t === 'fcf' ? 'Consumidor' : t === 'ccf' ? 'Crédito fiscal' : 'Sujeto excluido'}</span>
                 </button>
               ))}
             </div>
@@ -803,12 +803,11 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
             </div>
           )}
           <div style={{
-            display: 'flex', justifyContent: 'space-between',
-            paddingTop: 6, borderTop: '1px solid var(--border)',
-            fontSize: 'var(--text-md)', fontWeight: 700,
+            display: 'flex', justifyContent: 'space-between', alignItems: 'baseline',
+            paddingTop: 10, marginTop: 4, borderTop: '1px dashed var(--border-strong)',
           }}>
-            <span>Total</span>
-            <span>{fmt(totals.total)}</span>
+            <span style={{ fontWeight: 600, fontSize: 15 }}>Total</span>
+            <span className="num" style={{ fontSize: 28, fontWeight: 600, letterSpacing: '-0.03em' }}>{fmt(totals.total)}</span>
           </div>
         </div>
 

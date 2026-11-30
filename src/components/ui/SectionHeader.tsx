@@ -6,14 +6,15 @@ interface Props {
   actions?: ReactNode;
 }
 
+/** Encabezado de página «Ledger»: contexto arriba, título grande, acciones a la derecha. */
 export function SectionHeader({ title, description, actions }: Props) {
   return (
-    <div className="section-header">
-      <div>
-        <div className="section-title">{title}</div>
-        {description && <div className="section-desc">{description}</div>}
+    <div className="page-head">
+      <div className="page-head-text">
+        {description && <div className="page-eyebrow">{description}</div>}
+        <h1 className="page-title">{title}</h1>
       </div>
-      {actions && <div style={{ display: 'flex', gap: 'var(--s-3)' }}>{actions}</div>}
+      {actions && <div className="page-actions">{actions}</div>}
     </div>
   );
 }

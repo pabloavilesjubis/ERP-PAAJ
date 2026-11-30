@@ -118,7 +118,7 @@ export function ConfiguracionPage() {
         </div>
 
         {err && <div style={{ color: 'var(--danger-text)', fontSize: 'var(--text-sm)' }}>{err}</div>}
-        {msg && <div style={{ color: 'var(--brand-primary, #10b981)', fontSize: 'var(--text-sm)' }}>{msg}</div>}
+        {msg && <div style={{ color: 'var(--brand-primary)', fontSize: 'var(--text-sm)' }}>{msg}</div>}
 
         <div>
           <Button onClick={save} disabled={saving}>

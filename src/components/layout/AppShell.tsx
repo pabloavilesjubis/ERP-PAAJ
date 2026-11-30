@@ -1,4 +1,5 @@
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Icon } from '@/components/icons/Icon';
 import { MONTHS } from '@/config/constants';
 import { usePeriodStore } from '@/stores/period.store';
@@ -24,22 +25,35 @@ function useSaasAuth() {
   };
 }
 
+/** Iniciales para el avatar de la empresa activa. */
+function initials(name: string): string {
+  const words = name.replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
+  if (!words.length) return 'PE';
+  return (words[0]![0]! + (words[1]?.[0] ?? words[0]![1] ?? '')).toUpperCase();
+}
+
 /**
- * Logo + nombre del producto. Si el tenant cargó un logo_url propio, lo
- * muestra; sino cae al texto PIPELINE ERP (o al productName del tenant).
+ * Empresa activa siempre visible en el marco: logo (o iniciales), nombre del
+ * tenant y ambiente de datos. Lleva a «Mi empresa».
  */
-function ProductLogo() {
+function TenantCard() {
   const branding = useBranding();
-  if (branding.logoUrl) {
-    return <img src={branding.logoUrl} alt={branding.productName} style={{ maxHeight: 32, maxWidth: 160 }} />;
-  }
   return (
-    <div style={{
-      fontWeight: 700, fontSize: 18, letterSpacing: -0.3,
-      color: 'var(--brand-primary, #065f46)',
-    }}>
-      {branding.productName}
-    </div>
+    <Link to="/mi-empresa" className="tenant-switch" title="Empresa activa">
+      <span className="tenant-avatar">
+        {branding.logoUrl
+          ? <img src={branding.logoUrl} alt="" />
+          : initials(branding.productName)}
+      </span>
+      <span className="tenant-meta">
+        <span className="tenant-name">{branding.productName}</span>
+        <span className="tenant-env">
+          <span className={`tenant-env-dot${isSupabaseConfigured ? '' : ' offline'}`} />
+          {isSupabaseConfigured ? 'En la nube · Hacienda' : 'Modo local (offline)'}
+        </span>
+      </span>
+      <Icon name="chevrons-up-down" size={16} style={{ color: '#94A3B8' }} />
+    </Link>
   );
 }
 
@@ -55,19 +69,19 @@ interface NavItem {
 }
 
 const NAV: NavItem[] = [
-  { to: '/', icon: 'home', label: 'Resumen fiscal', section: 'Declaración mensual', end: true },
-  { to: '/facturacion', icon: 'plus', label: 'Facturación (POS)', section: 'Operación diaria' },
-  { to: '/consumidor', icon: 'receipt', label: 'Ventas consumidor', section: 'Declaración mensual' },
-  { to: '/contribuyente', icon: 'file-text', label: 'Ventas contribuyente', section: 'Declaración mensual' },
-  { to: '/compras', icon: 'credit-card', label: 'Compras', section: 'Declaración mensual' },
+  { to: '/', icon: 'home', label: 'Resumen fiscal', section: 'Declaración', end: true },
+  { to: '/consumidor', icon: 'receipt', label: 'Ventas consumidor', section: 'Declaración' },
+  { to: '/contribuyente', icon: 'file-text', label: 'Ventas contribuyente', section: 'Declaración' },
+  { to: '/compras', icon: 'credit-card', label: 'Compras', section: 'Declaración' },
+  { to: '/fiscal', icon: 'percent', label: 'Posición fiscal', section: 'Declaración', perm: 'fiscal:view' },
+  { to: '/facturacion', icon: 'grid', label: 'Facturación (POS)', section: 'Operación' },
+  { to: '/dtes-recibidos', icon: 'receipt', label: 'DTEs recibidos', section: 'Operación', perm: 'accounting:view' },
+  { to: '/importaciones', icon: 'upload', label: 'Importaciones (DUCA)', section: 'Operación', perm: 'accounting:view' },
   { to: '/bancos', icon: 'landmark', label: 'Bancos', section: 'Finanzas', perm: 'banks:view' },
-  { to: '/planillas', icon: 'briefcase', label: 'Planillas', section: 'Finanzas', perm: 'payroll:view' },
   { to: '/cxc', icon: 'arrow-down-left', label: 'Cuentas por cobrar', section: 'Finanzas', perm: 'receivables:view' },
   { to: '/cxp', icon: 'arrow-up-right', label: 'Cuentas por pagar', section: 'Finanzas', perm: 'payables:view' },
-  { to: '/fiscal', icon: 'percent', label: 'Posición fiscal', section: 'Finanzas', perm: 'fiscal:view' },
+  { to: '/planillas', icon: 'briefcase', label: 'Planillas', section: 'Finanzas', perm: 'payroll:view' },
   { to: '/activos', icon: 'box', label: 'Activos fijos', section: 'Finanzas', perm: 'assets:view' },
-  { to: '/dtes-recibidos', icon: 'receipt', label: 'DTEs recibidos', section: 'Compras e importaciones', perm: 'accounting:view' },
-  { to: '/importaciones', icon: 'upload', label: 'Importaciones (DUCA)', section: 'Compras e importaciones', perm: 'accounting:view' },
   { to: '/contabilidad/asientos', icon: 'book', label: 'Asientos', section: 'Contabilidad', perm: 'accounting:view' },
   { to: '/contabilidad/libros', icon: 'list', label: 'Libros contables', section: 'Contabilidad', perm: 'accounting:view' },
   { to: '/contabilidad/estados', icon: 'scale', label: 'Estados financieros', section: 'Contabilidad', perm: 'accounting:view' },
@@ -77,11 +91,11 @@ const NAV: NavItem[] = [
   { to: '/contabilidad/configuracion', icon: 'edit', label: 'Configuración contable', section: 'Contabilidad', perm: 'accounting:view' },
   { to: '/contabilidad/compras', icon: 'shopping-bag', label: 'Análisis de compras', section: 'Análisis' },
   { to: '/contabilidad/ventas', icon: 'trending-up', label: 'Análisis de ventas', section: 'Análisis' },
-  { to: '/contabilidad/inteligencia', icon: 'building', label: 'Inteligencia de Negocios', section: 'Análisis' },
-  { to: '/contribuyentes', icon: 'users', label: 'Contribuyentes', section: 'Catálogos' },
-  { to: '/csv', icon: 'download', label: 'CSV / Plantillas', section: 'Datos' },
+  { to: '/contabilidad/inteligencia', icon: 'building', label: 'Inteligencia de negocios', section: 'Análisis' },
+  { to: '/contribuyentes', icon: 'users', label: 'Contribuyentes', section: 'Ajustes' },
+  { to: '/csv', icon: 'download', label: 'CSV / Plantillas', section: 'Ajustes' },
   { to: '/mi-empresa', icon: 'building', label: 'Mi empresa', section: 'Ajustes', perm: 'company:view' },
-  { to: '/configuracion', icon: 'edit', label: 'Configuración', section: 'Ajustes' },
+  { to: '/configuracion', icon: 'settings', label: 'Configuración', section: 'Ajustes' },
   { to: '/usuarios', icon: 'shield', label: 'Usuarios', section: 'Ajustes', perm: 'users:manage' },
   { to: '/admin/tenants', icon: 'building', label: 'Empresas', section: 'Plataforma', adminOnly: true },
 ];
@@ -127,6 +141,18 @@ function titleFor(pathname: string): string {
   return match ? TITLES[match]! : 'ERP';
 }
 
+/** Sección de navegación de la ruta actual (para las migas de pan). */
+function sectionFor(pathname: string): string | null {
+  const exact = NAV.find(n => n.to === pathname);
+  if (exact) return exact.section;
+  const match = NAV
+    .filter(n => n.to !== '/' && pathname.startsWith(n.to + '/'))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+  return match?.section ?? null;
+}
+
+const YEARS = [2023, 2024, 2025, 2026, 2027, 2028];
+
 export function AppShell() {
   const location = useLocation();
   const { mode, month, year, setMode, setMonth, setYear } = usePeriodStore();
@@ -144,87 +170,117 @@ export function AppShell() {
   const visibleNav = NAV.filter(n => (!n.adminOnly || isPlatformAdmin) && (!n.perm || can(n.perm)));
   const sections = Array.from(new Set(visibleNav.map(n => n.section)));
 
+  // Filtro rápido del menú (⌘K / Ctrl+K enfoca el buscador).
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  const q = query.trim().toLowerCase();
+  const filteredNav = q
+    ? visibleNav.filter(n => n.label.toLowerCase().includes(q) || n.section.toLowerCase().includes(q))
+    : visibleNav;
+  const shownSections = sections.filter(sec => filteredNav.some(n => n.section === sec));
+
+  const shiftMonth = (delta: number) => {
+    if (mode === 'annual') { setYear(year + delta); return; }
+    const m = month + delta;
+    if (m < 0) { setMonth(11); setYear(year - 1); }
+    else if (m > 11) { setMonth(0); setYear(year + 1); }
+    else setMonth(m);
+  };
+  const section = sectionFor(location.pathname);
+  const title = titleFor(location.pathname);
+
   return (
     <div className="app-shell">
-      <aside className="sidebar">
-        <div className="sidebar-logo">
-          <ProductLogo />
-        </div>
-        {sections.map(section => (
-          <div className="sidebar-section" key={section}>
-            <div className="sidebar-section-label">{section}</div>
-            {visibleNav.filter(n => n.section === section).map(n => (
-              <NavLink
-                key={n.to}
-                to={n.to}
-                end={n.end ?? false}
-                className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-              >
-                <Icon name={n.icon} size={18} className="nav-icon" />
-                {n.label}
-              </NavLink>
-            ))}
-          </div>
-        ))}
+      <aside className="sidebar" aria-label="Navegación principal">
+        <TenantCard />
 
-        <div style={{ marginTop: 'auto', padding: 'var(--s-4)', borderTop: '1px solid var(--border)', fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-            <Icon name={isSupabaseConfigured ? 'cloud' : 'database'} size={14} />
-            {isSupabaseConfigured ? 'Conectado a Supabase' : 'Modo local (offline)'}
-          </div>
-          {email && <div style={{ wordBreak: 'break-all' }}>{email}</div>}
+        <label className="nav-search">
+          <Icon name="search" size={15} />
+          <input
+            ref={searchRef}
+            type="search"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Buscar o ir a…"
+            aria-label="Buscar en el menú"
+          />
+          <kbd>⌘K</kbd>
+        </label>
+
+        <nav style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {shownSections.map(sec => (
+            <div className="sidebar-section" key={sec}>
+              <div className="sidebar-section-label">{sec}</div>
+              {filteredNav.filter(n => n.section === sec).map(n => (
+                <NavLink
+                  key={n.to}
+                  to={n.to}
+                  end={n.end ?? false}
+                  onClick={() => setQuery('')}
+                  className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+                >
+                  <Icon name={n.icon} size={16} className="nav-icon" />
+                  {n.label}
+                </NavLink>
+              ))}
+            </div>
+          ))}
+          {shownSections.length === 0 && (
+            <div style={{ padding: '0 10px', fontSize: 12, color: 'var(--ink-fg-muted)' }}>Sin resultados para «{query}»</div>
+          )}
+        </nav>
+
+        <div className="sidebar-footer">
+          <span className="user-avatar">{(email ?? 'U').charAt(0).toUpperCase()}</span>
+          <span className="user-meta">
+            <span className="user-email">{email ?? 'Usuario'}</span>
+            <span className="user-sub">
+              <Icon name={isSupabaseConfigured ? 'cloud' : 'database'} size={11} />
+              {isSupabaseConfigured ? 'Sincronizado' : 'Datos locales'}
+            </span>
+          </span>
+          {isSupabaseConfigured && (
+            <button type="button" className="ink-icon-btn" onClick={signOut} aria-label="Cerrar sesión" title="Cerrar sesión">
+              <Icon name="log-out" size={16} />
+            </button>
+          )}
         </div>
       </aside>
 
       <div className="main-area">
         <header className="topbar">
-          <div className="topbar-title">{titleFor(location.pathname)}</div>
-          <div className="month-selector">
-            <Icon name="calendar" size={16} style={{ color: 'var(--fg-3)' }} />
-            <div style={{ display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 'var(--r-md)', overflow: 'hidden' }}>
-              <button
-                type="button"
-                onClick={() => setMode('monthly')}
-                style={{
-                  padding: '6px 10px', fontSize: 'var(--text-xs)', fontWeight: 500,
-                  background: mode === 'monthly' ? 'var(--brand-primary-700)' : 'var(--surface-1)',
-                  color: mode === 'monthly' ? '#fff' : 'var(--fg-2)',
-                  border: 'none', cursor: 'pointer',
-                }}
-              >
-                Mes
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('annual')}
-                style={{
-                  padding: '6px 10px', fontSize: 'var(--text-xs)', fontWeight: 500,
-                  background: mode === 'annual' ? 'var(--brand-primary-700)' : 'var(--surface-1)',
-                  color: mode === 'annual' ? '#fff' : 'var(--fg-2)',
-                  border: 'none', borderLeft: '1px solid var(--border)', cursor: 'pointer',
-                }}
-              >
-                Año
-              </button>
-            </div>
+          <div className="crumbs">
+            {section && <><span>{section}</span><span aria-hidden="true">/</span></>}
+            <span className="crumbs-current">{section ? title.replace(/^[^—]+ — /, '') : title}</span>
+          </div>
+          <div className="period-pill" role="group" aria-label="Período">
+            <button type="button" className="period-arrow" onClick={() => shiftMonth(-1)} aria-label={mode === 'annual' ? 'Año anterior' : 'Mes anterior'}>
+              <Icon name="chevron-left" size={16} />
+            </button>
             {mode === 'monthly' && (
-              <select className="month-select" value={month} onChange={e => setMonth(+e.target.value)}>
+              <select className="period-select" value={month} onChange={e => setMonth(+e.target.value)} aria-label="Mes">
                 {MONTHS.map((m, i) => <option key={i} value={i}>{m}</option>)}
               </select>
             )}
-            <select className="month-select" value={year} onChange={e => setYear(+e.target.value)}>
-              {[2023, 2024, 2025, 2026, 2027, 2028].map(y => <option key={y}>{y}</option>)}
+            <select className="period-select" value={year} onChange={e => setYear(+e.target.value)} aria-label="Año">
+              {YEARS.map(y => <option key={y}>{y}</option>)}
             </select>
-          </div>
-          <div style={{ display: 'flex', gap: 'var(--s-3)', alignItems: 'center' }}>
-            <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--brand-primary-100)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--brand-primary-700)', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-              {(email ?? 'U').charAt(0).toUpperCase()}
-            </div>
-            {isSupabaseConfigured && (
-              <button className="btn-icon" onClick={signOut} aria-label="Cerrar sesión">
-                <Icon name="log-out" size={16} />
-              </button>
-            )}
+            <button type="button" className="period-arrow" onClick={() => shiftMonth(1)} aria-label={mode === 'annual' ? 'Año siguiente' : 'Mes siguiente'}>
+              <Icon name="chevron-right" size={16} />
+            </button>
+            <span className="sep" />
+            <button type="button" className={`seg-btn${mode === 'monthly' ? ' on' : ''}`} onClick={() => setMode('monthly')} aria-pressed={mode === 'monthly'}>Mes</button>
+            <button type="button" className={`seg-btn${mode === 'annual' ? ' on' : ''}`} onClick={() => setMode('annual')} aria-pressed={mode === 'annual'}>Año</button>
           </div>
         </header>
 

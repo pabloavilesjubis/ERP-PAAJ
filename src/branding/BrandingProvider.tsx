@@ -28,8 +28,8 @@ const DEFAULT_BRANDING: Branding = {
   productName: 'PIPELINE ERP',
   legalName: null,
   logoUrl: null,
-  colorPrimary: '#10b981',
-  colorAccent: '#059669',
+  colorPrimary: '#0E7A5F',
+  colorAccent: '#F59E0B',
   footerText: null,
 };
 

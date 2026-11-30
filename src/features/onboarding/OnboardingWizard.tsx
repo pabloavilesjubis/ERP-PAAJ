@@ -138,7 +138,7 @@ export function OnboardingWizard() {
   if (success) {
     return (
       <Centered>
-        <h1 style={{ color: '#065f46' }}>✓ Onboarding completado</h1>
+        <h1 style={{ color: '#fff', fontSize: 30, letterSpacing: '-0.03em' }}>✓ Empresa lista</h1>
         <p>Redirigiendo al dashboard…</p>
       </Centered>
     );
@@ -147,10 +147,10 @@ export function OnboardingWizard() {
   return (
     <Centered>
       <div style={cardStyle}>
-        <h1 style={{ margin: 0, fontSize: 24, color: 'var(--brand-primary, #065f46)' }}>
-          {branding.productName} — Onboarding
+        <h1 style={{ margin: 0, fontSize: 26, letterSpacing: '-0.03em', color: 'var(--fg-1)' }}>
+          Configurá tu empresa
         </h1>
-        <p style={{ marginTop: 4, color: '#6b7280', fontSize: 14 }}>Paso {step} de 4</p>
+        <p style={{ marginTop: 4, color: 'var(--brand-primary-700)', fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{branding.productName} · Paso {step} de 4</p>
 
         <StepIndicator current={step} total={4} />
 
@@ -317,7 +317,7 @@ function StepIndicator({ current, total }: { current: number; total: number }) {
       {Array.from({ length: total }, (_, i) => i + 1).map(n => (
         <div key={n} style={{
           flex: 1, height: 4, borderRadius: 2,
-          background: n <= current ? 'var(--brand-primary, #10b981)' : '#e5e7eb',
+          background: n <= current ? 'var(--brand-primary)' : 'var(--border)',
         }} />
       ))}
     </div>
@@ -347,7 +347,7 @@ function FormGrid({ children }: { children: React.ReactNode }) {
 function Centered({ children }: { children: React.ReactNode }) {
   return (
     <div style={{
-      minHeight: '100vh', background: '#f9fafb', display: 'flex',
+      minHeight: '100vh', background: 'var(--ink)', display: 'flex',
       alignItems: 'flex-start', justifyContent: 'center', padding: '40px 20px',
     }}>{children}</div>
   );
@@ -359,20 +359,20 @@ function slugify(s: string): string {
 }
 
 const cardStyle: React.CSSProperties = {
-  background: 'white', borderRadius: 12, padding: 32, width: '100%', maxWidth: 720,
-  boxShadow: '0 4px 24px rgba(0,0,0,0.06)',
+  background: 'var(--surface-1)', borderRadius: 20, padding: 32, width: '100%', maxWidth: 720,
+  border: '1px solid var(--border)',
 };
 const inputStyle: React.CSSProperties = {
-  padding: '8px 12px', border: '1px solid #d1d5db', borderRadius: 6,
-  fontSize: 13, outline: 'none', width: '100%', boxSizing: 'border-box',
+  padding: '9px 12px', border: '1px solid var(--border-strong)', borderRadius: 10,
+  fontSize: 13, fontFamily: 'inherit', outline: 'none', width: '100%', boxSizing: 'border-box',
 };
 const primaryButtonStyle: React.CSSProperties = {
-  padding: '10px 24px', background: 'var(--brand-primary, #10b981)', color: 'white',
-  border: 'none', borderRadius: 6, fontSize: 14, fontWeight: 600, cursor: 'pointer',
+  padding: '11px 24px', background: 'var(--brand-primary)', color: 'white', fontFamily: 'inherit',
+  border: 'none', borderRadius: 10, fontSize: 14, fontWeight: 600, cursor: 'pointer',
 };
 const secondaryButtonStyle: React.CSSProperties = {
-  padding: '10px 24px', background: 'white', color: '#374151',
-  border: '1px solid #d1d5db', borderRadius: 6, fontSize: 14, fontWeight: 500, cursor: 'pointer',
+  padding: '11px 24px', background: 'var(--surface-1)', color: 'var(--fg-1)', fontFamily: 'inherit',
+  border: '1px solid var(--border-strong)', borderRadius: 10, fontSize: 14, fontWeight: 500, cursor: 'pointer',
 };
 const errorStyle: React.CSSProperties = {
   marginTop: 16, padding: 12, background: '#fef2f2', border: '1px solid #fecaca',
