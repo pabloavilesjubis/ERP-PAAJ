@@ -507,6 +507,9 @@ export function AnularModal({
         tipoDocumentoReceptor: recepTipoDoc,
         numDocumentoReceptor: recepNumDoc,
         nombreReceptor: recepNombre,
+        // El MH exige teléfono y correo si el DTE original los traía
+        ...(receptorOriginal?.telefono ? { telefonoReceptor: receptorOriginal.telefono } : {}),
+        ...(receptorOriginal?.correo ? { correoReceptor: receptorOriginal.correo } : {}),
         tipoAnulacion: parseInt(tipoAnulacion, 10),
         motivoAnulacion: motivo,
         nombreResponsable: nombreResp.trim(),
@@ -649,6 +652,8 @@ function parseReceptorFromJws(jws?: string): {
   tipoDocumento: string;
   numDocumento: string;
   nombre: string;
+  telefono?: string;
+  correo?: string;
 } | null {
   const dte = dteFromJws(jws);
   const r = (dte?.receptor ?? dte?.sujetoExcluido) as Record<string, unknown> | null | undefined;
@@ -657,7 +662,9 @@ function parseReceptorFromJws(jws?: string): {
   const numDocumento = r.numDocumento as string | null | undefined;
   const nombre = r.nombre as string | null | undefined;
   if (!tipoDocumento || !numDocumento || !nombre) return null;
-  return { tipoDocumento, numDocumento, nombre };
+  const telefono = typeof r.telefono === 'string' && r.telefono ? r.telefono : undefined;
+  const correo = typeof r.correo === 'string' && r.correo ? r.correo : undefined;
+  return { tipoDocumento, numDocumento, nombre, telefono, correo };
 }
 
 
