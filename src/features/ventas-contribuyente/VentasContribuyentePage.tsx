@@ -1,11 +1,11 @@
 import { useRef, useState } from 'react';
+import { DteVentaAcciones, ventaTieneDte } from '@/features/facturacion/DteVentaAcciones';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input, Select } from '@/components/ui/Field';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
-import { RowActions } from '@/components/ui/RowActions';
 import { DteCells } from '@/components/dte/DteCell';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SyncDtesButton } from '@/components/dte/SyncDtesButton';
@@ -317,6 +317,10 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
   }
 
   async function del(id: string) {
+    // Un CCF emitido (con DTE) nunca se borra: se invalida ante el MH
+    const v = data.ventasContribuyente.find(r => r.id === id);
+    if (v && ventaTieneDte(v)) { window.alert?.('Este CCF tiene un DTE emitido: no se puede eliminar. Usa «Invalidar».'); return; }
+    if (!window.confirm?.('¿Eliminar este registro de venta (sin DTE)?')) return;
     await setCollection('ventasContribuyente', data.ventasContribuyente.filter(r => r.id !== id));
   }
 
@@ -380,7 +384,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
                         : <span style={{ color: 'var(--fg-4)' }}>—</span>}
                     </td>
                     <DteCells meta={r.metadata} fecha={r.fecha} />
-                    <td><RowActions onEdit={() => openEdit(r)} onDelete={() => del(r.id)} /></td>
+                    <td><DteVentaAcciones coleccion="ventasContribuyente" venta={r} onEdit={() => openEdit(r)} onDelete={() => del(r.id)} /></td>
                   </tr>
                 );
               })}

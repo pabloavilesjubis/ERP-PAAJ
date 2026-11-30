@@ -17,7 +17,7 @@ type FilterTipo = 'todos' | TipoDte;
 type FilterEstado = 'todos' | 'procesado' | 'anulado';
 
 /** Vista unificada de DTEs emitidos: FCF y CCF (ventas) y FSE (compras al sujeto excluido). */
-interface DteEmitido {
+export interface DteEmitido {
   ventaId: string;
   origenColeccion: 'ventasConsumidor' | 'ventasContribuyente' | 'compras';
   tipo: TipoDte;
@@ -429,7 +429,7 @@ interface AnularResultado {
   motivo: string;
 }
 
-function AnularModal({
+export function AnularModal({
   dte, onClose, onAnulado,
 }: {
   dte: DteEmitido;
@@ -447,7 +447,11 @@ function AnularModal({
     numDocumento: '00000000-0',
     nombre: 'CONSUMIDOR FINAL',
   };
-  const initialReceptor = receptorOriginal ?? defaultsAnonimo;
+  // Sin documento firmado guardado: el NIT/DUI del cliente que tenga la venta
+  const desdeVenta = !receptorOriginal && (dte.nit || dte.dui)
+    ? { tipoDocumento: dte.dui && !dte.nit ? '13' : (dte.receptorTipoDocumento ?? '36'), numDocumento: (dte.nit || dte.dui)!, nombre: dte.cliente }
+    : null;
+  const initialReceptor = receptorOriginal ?? desdeVenta ?? defaultsAnonimo;
 
   const [tipoAnulacion, setTipoAnulacion] = useState<'1' | '2' | '3'>('2');
   const [motivo, setMotivo] = useState('');
@@ -633,8 +637,6 @@ function parseReceptorFromJws(jws?: string): {
   return { tipoDocumento, numDocumento, nombre };
 }
 
-// Export del tipo para que FacturacionPage pueda manejarlo en el flujo de NC
-export type { DteEmitido };
 
 // Suprime el warning de "VentaConsumidor/VentaContribuyente importados sin uso"
 // — los tenemos aquí porque el componente potencialmente los expande en futuras

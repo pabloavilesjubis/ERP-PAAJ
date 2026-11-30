@@ -110,6 +110,13 @@ export function registerV2EntityRoutes(app: FastifyInstance): void {
 
   app.delete('/v2/ventas/:id', async (req, reply) => {
     const id = parseInt((req.params as { id: string }).id, 10);
+    // Una factura emitida ante el MH nunca se borra: se invalida (evento de anulación)
+    const dte = await query<{ n: number }>(`SELECT 1 AS n FROM ventas WHERE id=$1 AND tenant_id=$2 AND (dte_id IS NOT NULL
+        OR coalesce(metadata->>'selloRecibido', '') <> '' OR coalesce(metadata->>'codigoGeneracion', '') <> '')`, [id, tid(req)]);
+    if (dte.rows.length) {
+      return reply.code(409).send({ success: false, code: 'DTE_NO_SE_BORRA',
+        message: 'Esta venta tiene un DTE emitido ante el MH: no se puede eliminar, solo invalidar.' });
+    }
     await query('DELETE FROM ventas WHERE id=$1 AND tenant_id=$2', [id, tid(req)]);
     return reply.send({ success: true });
   });

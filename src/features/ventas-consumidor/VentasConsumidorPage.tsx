@@ -5,7 +5,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input } from '@/components/ui/Field';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
-import { RowActions } from '@/components/ui/RowActions';
+import { DteVentaAcciones, ventaTieneDte } from '@/features/facturacion/DteVentaAcciones';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { SyncDtesButton } from '@/components/dte/SyncDtesButton';
 import { DteCells } from '@/components/dte/DteCell';
@@ -124,6 +124,10 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
     }
   }
   async function del(id: string) {
+    // Una factura emitida (con DTE) nunca se borra: se invalida ante el MH
+    const v = data.ventasConsumidor.find(r => r.id === id);
+    if (v && ventaTieneDte(v)) { window.alert?.('Esta venta tiene un DTE emitido: no se puede eliminar. Usa «Invalidar».'); return; }
+    if (!window.confirm?.('¿Eliminar este registro de venta (sin DTE)?')) return;
     await setCollection('ventasConsumidor', data.ventasConsumidor.filter(r => r.id !== id));
   }
 
@@ -498,7 +502,7 @@ function SimpleTable({
             <td className="num">{fmt(r.monto)}</td>
             <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(num(r.monto) * IVA_RATE)}</td>
             <td className="num">{fmt(num(r.monto) / 1.13)}</td>
-            <td><RowActions onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
+            <td><DteVentaAcciones coleccion="ventasConsumidor" venta={r} onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
           </tr>
         ))}
       </tbody>
@@ -547,7 +551,7 @@ function PosLikeTable({
               <td className="num">{fmt(subtotal)}</td>
               <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(iva)}</td>
               <td className="num"><strong>{fmt(total)}</strong></td>
-              <td><RowActions onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
+              <td><DteVentaAcciones coleccion="ventasConsumidor" venta={r} onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
             </tr>
           );
         })}
