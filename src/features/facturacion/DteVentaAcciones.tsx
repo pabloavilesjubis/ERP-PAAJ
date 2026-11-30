@@ -74,16 +74,16 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
-      <div style={{ display: 'flex', gap: 'var(--s-1)', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+      <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
         <button className="btn-icon" onClick={run(() => downloadDtePdf(pdfData()))} aria-label="PDF" title="PDF del DTE"><Icon name="download" size={14} /></button>
         <button className="btn btn-secondary btn-sm" onClick={run(() => downloadDteTicket(pdfData()))} title="Ticket 80 mm">Ticket</button>
         <button className="btn btn-secondary btn-sm" onClick={run(json)} title="JSON del DTE">JSON</button>
         <button className="btn-icon" onClick={onEdit} aria-label="Editar"><Icon name="edit" size={14} /></button>
         {dte.anulado
           ? <span title={[m.motivoAnulacion, m.fechaAnulacion ? `el ${m.fechaAnulacion.slice(0, 10)}` : '', m.codigoEventoAnulacion ? `evento ${m.codigoEventoAnulacion}` : ''].filter(Boolean).join(' · ')}>
-              <Badge tone="neutral">Invalidada</Badge>
+              <Badge tone="warning">Invalidada</Badge>
             </span>
-          : <button className="btn btn-danger btn-sm" onClick={() => setAnulando(true)} title="Invalidar ante el Ministerio de Hacienda">Invalidar</button>}
+          : <button className="btn btn-danger btn-sm" onClick={() => setAnulando(true)} title="Invalidar ante el Ministerio de Hacienda">Invalidar…</button>}
       </div>
       {error && <span style={{ color: 'var(--danger-text)', fontSize: 'var(--text-xs)' }}>{error}</span>}
       {anulando && (

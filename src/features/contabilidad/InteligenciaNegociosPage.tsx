@@ -185,16 +185,16 @@ export function InteligenciaNegociosPage() {
           {monthlyTrend.map((d, i) => (
             <div className="bar-group" key={i}>
               <div className="bars" style={{ height: 160 }}>
-                <div className="bar" title={`Ventas: ${fmt(d.ventas)}`} style={{ height: `${(d.ventas / maxMonthly) * 150}px`, background: 'var(--brand-primary-500)' }} />
-                <div className="bar" title={`Compras: ${fmt(d.compras)}`} style={{ height: `${(d.compras / maxMonthly) * 150}px`, background: 'var(--brand-accent-500)' }} />
+                <div className="bar" title={`Ventas: ${fmt(d.ventas)}`} style={{ height: `${(d.ventas / maxMonthly) * 150}px`, background: 'var(--data-1)' }} />
+                <div className="bar" title={`Compras: ${fmt(d.compras)}`} style={{ height: `${(d.compras / maxMonthly) * 150}px`, background: 'var(--data-2)' }} />
               </div>
               <div className="bar-label">{d.label}</div>
             </div>
           ))}
         </div>
         <div className="chart-legend">
-          <div className="legend-item"><div className="legend-dot" style={{ background: 'var(--brand-primary-500)' }} />Ventas</div>
-          <div className="legend-item"><div className="legend-dot" style={{ background: 'var(--brand-accent-500)' }} />Compras</div>
+          <div className="legend-item"><div className="legend-dot" style={{ background: 'var(--data-1)' }} />Ventas</div>
+          <div className="legend-item"><div className="legend-dot" style={{ background: 'var(--data-2)' }} />Compras</div>
         </div>
       </div>
 
@@ -205,14 +205,14 @@ export function InteligenciaNegociosPage() {
           rows={topProveedores.map(p => ({ nombre: p.nombre, nrc: p.nrc, total: p.total, count: p.count }))}
           emptyMessage="Sin compras en este año."
           totalRef={yearStats.totalCompras}
-          colorBar="var(--brand-accent-500)"
+          colorBar="var(--data-2)"
         />
         <RankingCard
           title="Top 10 clientes (CCF)"
           rows={topClientes.map(c => ({ nombre: c.nombre, nrc: c.nrc, total: c.total, count: c.count }))}
           emptyMessage="Sin ventas a contribuyentes en este año."
           totalRef={yearStats.totalVentasCCF}
-          colorBar="var(--brand-primary-500)"
+          colorBar="var(--data-1)"
         />
       </div>
 
@@ -231,7 +231,7 @@ export function InteligenciaNegociosPage() {
                       <strong>{fmt(s.value)} <span style={{ color: 'var(--fg-3)', fontWeight: 400 }}>({s.pct.toFixed(1)}%)</span></strong>
                     </div>
                     <div style={{ height: 8, background: 'var(--surface-2)', borderRadius: 4, overflow: 'hidden' }}>
-                      <div style={{ width: `${s.pct}%`, height: '100%', background: 'var(--brand-primary-500)' }} />
+                      <div style={{ width: `${s.pct}%`, height: '100%', background: 'var(--data-1)' }} />
                     </div>
                   </div>
                 ))}

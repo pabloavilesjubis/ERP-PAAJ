@@ -1,10 +1,9 @@
 import { useRef, useState } from 'react';
-import { vigentes } from '@/lib/utils/vigentes';
+import { vigentes, esVigente } from '@/lib/utils/vigentes';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input } from '@/components/ui/Field';
-import { KpiCard } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
 import { DteVentaAcciones, ventaTieneDte } from '@/features/facturacion/DteVentaAcciones';
 import { SectionHeader } from '@/components/ui/SectionHeader';
@@ -57,17 +56,17 @@ export function VentasConsumidorPage() {
     <div>
       <SectionHeader
         title="Ventas al consumidor"
-        description={`Facturas Electrónicas (FE) — ${mode === 'annual' ? `Año ${year}` : `${MONTHS[month]} ${year}`}`}
+        description={`Facturas electrónicas (FE) · ${mode === 'annual' ? `Año ${year}` : `${MONTHS[month]} ${year}`}`}
         actions={<SyncDtesButton />}
       />
 
       <div className="tabs">
-        <div className={`tab${tab === 'movimientos' ? ' active' : ''}`} onClick={() => setTab('movimientos')}>
+        <button type="button" className={`tab${tab === 'movimientos' ? ' active' : ''}`} onClick={() => setTab('movimientos')} style={{ border: 'none', background: tab === 'movimientos' ? undefined : 'transparent', fontFamily: 'inherit' }}>
           Movimientos
-        </div>
-        <div className={`tab${tab === 'reportes' ? ' active' : ''}`} onClick={() => setTab('reportes')}>
+        </button>
+        <button type="button" className={`tab${tab === 'reportes' ? ' active' : ''}`} onClick={() => setTab('reportes')} style={{ border: 'none', background: tab === 'reportes' ? undefined : 'transparent', fontFamily: 'inherit' }}>
           Reportes generados
-        </div>
+        </button>
       </div>
 
       {tab === 'movimientos' && <MovimientosTab data={data} setCollection={setCollection} mode={mode} month={month} year={year} />}
@@ -165,7 +164,7 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 'var(--s-2)', marginBottom: 'var(--s-5)' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 'var(--s-2)', marginBottom: 'var(--s-5)' }}>
         <input
           ref={fileRef}
           type="file"
@@ -241,11 +240,7 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
         </div>
       )}
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', marginBottom: 'var(--s-5)' }}>
-        <KpiCard label="Total ventas" tone="primary" size="md" value={fmt(totalMonto)} hint={`${rows.length} registros`} />
-        <KpiCard label="IVA débito (13%)" tone="danger" size="md" value={fmt(totalIva)} hint="A reportar al MH" />
-        <KpiCard label="Subtotal (sin IVA)" size="md" value={fmt(totalMonto / 1.13)} hint="Base imponible" />
-      </div>
+      <StatusStrip rows={rows} totalMonto={totalMonto} totalIva={totalIva} />
 
       <div className="table-wrap">
         <div className="table-scroll">
@@ -519,14 +514,10 @@ function PosLikeTable({
     <table>
       <thead>
         <tr>
-          <th>Orden</th>
-          <th>Nº Control</th>
-          <th>Cód. Generación</th>
-          <th>Sello recepción</th>
+          <th>Documento</th>
           <th>Fecha</th>
-          <th>Hora</th>
-          <th>Vendedor</th>
           <th>Cliente</th>
+          <th>Orden</th>
           <th className="num">Subtotal</th>
           <th className="num">IVA</th>
           <th className="num">Total</th>
@@ -535,7 +526,7 @@ function PosLikeTable({
       </thead>
       <tbody>
         {rows.length === 0 && (
-          <tr><td colSpan={12}><EmptyState title="Sin ventas registradas" description="Importa un reporte POS para empezar." /></td></tr>
+          <tr><td colSpan={9}><EmptyState title="Sin ventas registradas" description="Importa un reporte POS para empezar." /></td></tr>
         )}
         {rows.map(r => {
           const m = r.metadata ?? {};
@@ -543,13 +534,16 @@ function PosLikeTable({
           const subtotal = m.subtotal != null ? num(m.subtotal) : total / 1.13;
           const iva = m.iva != null ? num(m.iva) : total * IVA_RATE / (1 + IVA_RATE);
           return (
-            <tr key={r.id}>
-              <td className="muted">{m.orden ?? '—'}</td>
+            <tr key={r.id} className={esVigente(r) ? undefined : 'is-void'}>
               <DteCells meta={m} fecha={r.fecha} />
-              <td className="muted">{displayDate(r.fecha)}</td>
-              <td className="muted">{m.hora ?? ''}</td>
-              <td>{m.autorizadoPor ?? ''}</td>
-              <td>{m.cliente || <span style={{ color: 'var(--fg-4)' }}>Consumidor final</span>}</td>
+              <td style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
+                <span>{displayDate(r.fecha)}</span>{m.hora && <span style={{ color: 'var(--fg-3)' }}> {String(m.hora).slice(0, 5)}</span>}
+              </td>
+              <td>
+                <div style={{ fontWeight: 500, whiteSpace: 'nowrap' }}>{m.cliente || <span style={{ color: 'var(--fg-3)', fontWeight: 400 }}>Consumidor final</span>}</div>
+                {m.autorizadoPor && <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>Vendedor: {m.autorizadoPor}</div>}
+              </td>
+              <td className="muted">{m.orden ?? '—'}</td>
               <td className="num">{fmt(subtotal)}</td>
               <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(iva)}</td>
               <td className="num"><strong>{fmt(total)}</strong></td>
@@ -559,5 +553,43 @@ function PosLikeTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+/** Franja de totales «Ledger»: total, base, IVA y estado de los DTE del período. */
+export function StatusStrip({ rows, totalMonto, totalIva, base }: {
+  rows: Array<{ metadata?: unknown }>; totalMonto: number; totalIva: number; base?: number;
+}) {
+  const vig = vigentes(rows).length;
+  const inv = rows.length - vig;
+  return (
+    <section className="stat-strip" aria-label="Totales del período">
+      <div>
+        <span className="lbl">Total ventas</span>
+        <span className="val">{fmt(totalMonto)}</span>
+        <span className="sub">{rows.length} documentos</span>
+      </div>
+      <div>
+        <span className="lbl">Base imponible</span>
+        <span className="val">{fmt(base ?? totalMonto / 1.13)}</span>
+        <span className="sub">Subtotal sin IVA</span>
+      </div>
+      <div>
+        <span className="lbl">IVA débito 13%</span>
+        <span className="val danger">{fmt(totalIva)}</span>
+        <span className="sub">A reportar al MH</span>
+      </div>
+      <div style={{ justifyContent: 'center', gap: 10 }}>
+        <span className="lbl">Estado de los documentos</span>
+        <div role="img" aria-label={`${vig} vigentes, ${inv} invalidados`} style={{ display: 'flex', height: 8, gap: 2, borderRadius: 4, overflow: 'hidden', background: 'var(--surface-3)' }}>
+          {vig > 0 && <span style={{ flex: `${vig} 1 0`, background: 'var(--brand-primary)' }} />}
+          {inv > 0 && <span style={{ flex: `${Math.max(inv, rows.length * 0.02)} 1 0`, background: 'var(--warning)' }} />}
+        </div>
+        <div style={{ display: 'flex', gap: 14, fontSize: 12, color: 'var(--fg-3)' }}>
+          <span className="num"><strong style={{ color: 'var(--fg-1)' }}>{vig}</strong> vigentes</span>
+          <span className="num"><strong style={{ color: 'var(--warning-text)' }}>{inv}</strong> invalidados</span>
+        </div>
+      </div>
+    </section>
   );
 }

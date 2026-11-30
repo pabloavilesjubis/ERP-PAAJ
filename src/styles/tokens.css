@@ -3,22 +3,37 @@
    Colors, type, spacing, radii, shadows, motion
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
 
 :root {
   /* ---------- BRAND ---------- */
-  --brand-primary:        #0F766E;  /* Teal 700 */
-  --brand-primary-50:     #F0FDFA;
-  --brand-primary-100:    #CCFBF1;
-  --brand-primary-200:    #99F6E4;
-  --brand-primary-300:    #5EEAD4;
-  --brand-primary-400:    #2DD4BF;
-  --brand-primary-500:    #14B8A6;
-  --brand-primary-600:    #0D9488;
-  --brand-primary-700:    #0F766E;
-  --brand-primary-800:    #115E59;
-  --brand-primary-900:    #134E4A;
-  --brand-primary-950:    #042F2E;
+  --brand-primary:        #0E7A5F;  /* Esmeralda Ledger */
+  --brand-primary-50:     #EEF8F3;
+  --brand-primary-100:    #E3F3EC;
+  --brand-primary-200:    #BFE5D3;
+  --brand-primary-300:    #86CFAE;
+  --brand-primary-400:    #34D399;
+  --brand-primary-500:    #10B981;
+  --brand-primary-600:    #0B8A6B;
+  --brand-primary-700:    #0E7A5F;
+  --brand-primary-800:    #0A5C47;
+  --brand-primary-900:    #084A39;
+  --brand-primary-950:    #04241A;
+
+  /* ---------- LEDGER FRAME (marco oscuro) ---------- */
+  --ink:          #0B1220;
+  --ink-2:        #111A2B;
+  --ink-3:        #1E293B;
+  --ink-fg:       #C9D1DE;
+  --ink-fg-strong:#F1F4F9;
+  --ink-fg-muted: #8A96A8;
+  --ink-panel:    #0E1726;  /* tarjetas héroe oscuras */
+
+  /* ---------- DATA (gráficas) ---------- */
+  --data-1: #3355D6;  /* ventas */
+  --data-2: #E08A2E;  /* compras */
+  --data-3: #F3CFA4;  /* gasto financiero */
+  --data-4: #0E7A5F;
 
   --brand-accent:         #F59E0B;  /* Amber 500 */
   --brand-accent-50:      #FFFBEB;
@@ -42,25 +57,25 @@
   --slate-950:  #020617;
 
   /* ---------- SEMANTIC ---------- */
-  --success:        #16A34A;
-  --success-bg:     #F0FDF4;
-  --success-border: #BBF7D0;
-  --success-text:   #15803D;
+  --success:        #0E7A5F;
+  --success-bg:     #E3F3EC;
+  --success-border: #BFE5D3;
+  --success-text:   #0A5C47;
 
   --warning:        #F59E0B;
-  --warning-bg:     #FFFBEB;
-  --warning-border: #FDE68A;
-  --warning-text:   #B45309;
+  --warning-bg:     #FFF4E0;
+  --warning-border: #F5D9A8;
+  --warning-text:   #8A4B00;
 
-  --danger:         #DC2626;
-  --danger-bg:      #FEF2F2;
-  --danger-border:  #FECACA;
-  --danger-text:    #B91C1C;
+  --danger:         #B42318;
+  --danger-bg:      #FDECEA;
+  --danger-border:  #F3C2BC;
+  --danger-text:    #9A1C13;
 
-  --info:           #0284C7;
-  --info-bg:        #F0F9FF;
-  --info-border:    #BAE6FD;
-  --info-text:      #0369A1;
+  --info:           #3355D6;
+  --info-bg:        #EAF0FF;
+  --info-border:    #C9D6FB;
+  --info-text:      #2541B2;
 
   /* ---------- DTE STATUS COLORS ---------- */
   --dte-aceptado:    var(--success);
@@ -70,31 +85,32 @@
   --dte-contingencia: var(--warning);
 
   /* ---------- SURFACES (light theme) ---------- */
-  --bg:             var(--slate-50);
+  --bg:             #F5F6F8;
   --bg-elevated:    var(--slate-0);
   --surface-1:      var(--slate-0);
-  --surface-2:      var(--slate-50);
-  --surface-3:      var(--slate-100);
-  --surface-hover:  var(--slate-100);
+  --surface-2:      #FAFBFC;
+  --surface-3:      #F1F3F6;
+  --surface-hover:  #F5F6F8;
 
   /* ---------- FOREGROUND ---------- */
-  --fg-1:  var(--slate-900);  /* primary text */
-  --fg-2:  var(--slate-700);  /* secondary text */
-  --fg-3:  var(--slate-500);  /* tertiary, captions */
-  --fg-4:  var(--slate-400);  /* placeholder, disabled */
+  --fg-1:  #0E1726;  /* primary text */
+  --fg-2:  #3A4456;  /* secondary text */
+  --fg-3:  #5B6577;  /* tertiary, captions */
+  --fg-4:  #8B93A1;  /* placeholder, disabled */
   --fg-on-primary: #FFFFFF;
   --fg-link:       var(--brand-primary-700);
 
   /* ---------- BORDERS ---------- */
-  --border:         var(--slate-200);
-  --border-strong:  var(--slate-300);
+  --border:         #E4E7EC;
+  --border-soft:    #EEF0F3;
+  --border-strong:  #D5DAE1;
   --border-focus:   var(--brand-primary-600);
-  --ring-focus:     0 0 0 3px rgba(15,118,110,0.20);
+  --ring-focus:     0 0 0 3px rgba(14,122,95,0.20);
 
   /* ---------- TYPOGRAPHY ---------- */
-  --font-sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-mono:    'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --font-display: 'Inter', -apple-system, sans-serif;
+  --font-sans:    'Geist', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-mono:    'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-display: 'Geist', 'Inter', -apple-system, sans-serif;
 
   --text-xs:   12px;
   --text-sm:   13px;
@@ -113,8 +129,8 @@
   --leading-normal: 1.55;
   --leading-relaxed: 1.7;
 
-  --tracking-display: -0.02em;
-  --tracking-tight:   -0.01em;
+  --tracking-display: -0.035em;
+  --tracking-tight:   -0.02em;
   --tracking-normal:  0;
   --tracking-wide:    0.02em;
 
@@ -135,14 +151,14 @@
   /* ---------- RADII ---------- */
   --r-xs:   4px;
   --r-sm:   6px;
-  --r-md:   8px;
-  --r-lg:   12px;
+  --r-md:   10px;
+  --r-lg:   14px;
   --r-xl:   16px;
   --r-2xl:  24px;
   --r-pill: 999px;
 
   /* ---------- SHADOWS ---------- */
-  --shadow-1: 0 1px 2px rgba(15,23,42,0.04), 0 1px 3px rgba(15,23,42,0.06);
+  --shadow-1: 0 1px 2px rgba(14,23,38,0.06);
   --shadow-2: 0 4px 12px rgba(15,23,42,0.08);
   --shadow-3: 0 16px 32px -8px rgba(15,23,42,0.16);
   --shadow-inner: inset 0 1px 2px rgba(15,23,42,0.04);
@@ -155,7 +171,7 @@
   --d-slow:   320ms;
 
   /* ---------- LAYOUT ---------- */
-  --topbar-h:      64px;
+  --topbar-h:      60px;
   --sidebar-w:     248px;
   --sidebar-w-collapsed: 64px;
   --row-h:         44px;

@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Icon } from '@/components/icons/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input, Select } from '@/components/ui/Field';
-import { KpiCard } from '@/components/ui/KpiCard';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { displayDate, fmt, inDateRange, num } from '@/lib/utils/format';
 import { useDataStore } from '@/stores/data.store';
@@ -58,6 +57,10 @@ export function ContabilidadComprasPage() {
   const totalIva = filtered.reduce((s, r) => s + num(r.ivaCredito), 0);
   const baseTotal = totalMonto - totalIva;
 
+  const ivaShare = totalMonto > 0 ? (totalIva / totalMonto) * 100 : 0;
+  const sinCredito = filtered.reduce((acc, r) => num(r.ivaCredito) > 0 ? acc : { count: acc.count + 1, monto: acc.monto + num(r.monto) }, { count: 0, monto: 0 });
+  const tipoSinCredito = tiposUnicos.includes('01') ? '01' : 'all';
+
   function clearFilters() {
     setProveedorNrc('all');
     setTipoDoc('all');
@@ -69,11 +72,11 @@ export function ContabilidadComprasPage() {
   return (
     <div>
       <SectionHeader
-        title="Análisis de Compras"
-        description="Filtra todas tus compras por proveedor, período y tipo de documento."
+        title="Análisis de compras"
+        description="Todo lo que compraste, por proveedor, período y tipo de documento."
       />
 
-      <div className="kpi-card" style={{ marginBottom: 'var(--s-5)', padding: 'var(--s-5)' }}>
+      <div className="card" style={{ marginBottom: 'var(--s-5)', padding: 'var(--s-4)' }}>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'var(--s-3)', alignItems: 'flex-end' }}>
           <Field label="Proveedor">
             <Select value={proveedorNrc} onChange={e => setProveedorNrc(e.target.value)}>
@@ -100,20 +103,57 @@ export function ContabilidadComprasPage() {
           </Field>
           <button
             type="button"
-            className="btn btn-secondary btn-sm"
+            className="btn btn-ghost"
             onClick={clearFilters}
-            style={{ height: 36 }}
+            style={{ alignSelf: 'end', justifySelf: 'start' }}
           >
             <Icon name="x" size={13} /> Limpiar
           </button>
         </div>
       </div>
 
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(4,1fr)', marginBottom: 'var(--s-5)' }}>
-        <KpiCard label="Registros" size="md" value={String(filtered.length)} hint="filas en la tabla" />
-        <KpiCard label="Total compras" size="md" value={fmt(totalMonto)} hint="con IVA" />
-        <KpiCard label="Base sin IVA" size="md" value={fmt(baseTotal)} hint="base imponible" />
-        <KpiCard label="IVA crédito" tone="success" size="md" value={fmt(totalIva)} hint="acreditable" />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))', gap: 'var(--s-4)', marginBottom: 'var(--s-5)' }}>
+        <section className="card" aria-label="Totales" style={{ gridColumn: 'span 2', display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 28 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>Total compras</span>
+              <span className="num" style={{ fontSize: 30, fontWeight: 600, letterSpacing: '-0.03em' }}>{fmt(totalMonto)}</span>
+              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>{filtered.length} documentos, con IVA</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>Base sin IVA</span>
+              <span className="num" style={{ fontSize: 30, fontWeight: 600, letterSpacing: '-0.03em' }}>{fmt(baseTotal)}</span>
+              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>Base imponible</span>
+            </div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 13, color: 'var(--fg-3)' }}>IVA crédito</span>
+              <span className="num" style={{ fontSize: 30, fontWeight: 600, letterSpacing: '-0.03em', color: 'var(--brand-primary-700)' }}>{fmt(totalIva)}</span>
+              <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>Acreditable</span>
+            </div>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div role="img" aria-label={`Base ${(100 - ivaShare).toFixed(1)} %, IVA crédito ${ivaShare.toFixed(1)} %`} style={{ display: 'flex', height: 10, gap: 2, borderRadius: 5, overflow: 'hidden', background: 'var(--surface-3)' }}>
+              {totalMonto > 0 && <span style={{ flex: `${100 - ivaShare} 1 0`, background: 'var(--data-1)' }} />}
+              {totalIva > 0 && <span style={{ flex: `${Math.max(ivaShare, 0.8)} 1 0`, background: 'var(--brand-primary)' }} />}
+            </div>
+            <span style={{ fontSize: 12, color: 'var(--fg-3)' }}>
+              El <strong className="num" style={{ color: 'var(--fg-1)' }}>{ivaShare.toFixed(1)}%</strong> del gasto es IVA acreditable.
+            </span>
+          </div>
+        </section>
+        <section className="insight" aria-label="Observación">
+          <span className="insight-tag">Observación</span>
+          {sinCredito.count > 0 ? (
+            <p><strong>{sinCredito.count}</strong> de {filtered.length} documentos (<span className="num">{fmt(sinCredito.monto)}</span>) no generan crédito fiscal: facturas 01, intereses y cargos bancarios.</p>
+          ) : (
+            <p>Todas las compras filtradas generan crédito fiscal.</p>
+          )}
+          {sinCredito.count > 0 && (
+            <button type="button" onClick={() => setTipoDoc(tipoSinCredito)} className="btn btn-sm" style={{ alignSelf: 'flex-start', marginTop: 'auto', background: 'transparent', color: '#6EE7B7', padding: 0 }}>
+              Ver solo facturas sin crédito →
+            </button>
+          )}
+        </section>
       </div>
 
       <div className="table-wrap">
@@ -122,19 +162,17 @@ export function ContabilidadComprasPage() {
             <thead>
               <tr>
                 <th>Fecha</th>
-                <th>Tipo</th>
-                <th>Núm. Documento</th>
+                <th>Documento</th>
                 <th>Proveedor</th>
-                <th>NRC</th>
                 <th>Descripción</th>
                 <th className="num">Base</th>
-                <th className="num">IVA</th>
+                <th className="num">IVA crédito</th>
                 <th className="num">Total</th>
               </tr>
             </thead>
             <tbody>
               {filtered.length === 0 && (
-                <tr><td colSpan={9}><EmptyState title="Sin resultados" description="Ajusta los filtros o limpia para ver todas las compras." /></td></tr>
+                <tr><td colSpan={7}><EmptyState title="Sin resultados" description="Ajusta los filtros o limpia para ver todas las compras." /></td></tr>
               )}
               {filtered.map(r => {
                 const m = r.metadata ?? {};
@@ -144,18 +182,20 @@ export function ContabilidadComprasPage() {
                   : '—';
                 return (
                   <tr key={r.id}>
-                    <td className="muted">{displayDate(r.fecha)}</td>
-                    <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>
-                        {m.tipoDocumento ?? '—'}
-                      </span>
+                    <td style={{ whiteSpace: 'nowrap', color: 'var(--fg-2)', fontVariantNumeric: 'tabular-nums' }}>{displayDate(r.fecha)}</td>
+                    <td title={m.numeroDocumento ? `Documento: ${m.numeroDocumento}` : undefined}>
+                      {m.tipoDocumento
+                        ? <span className={`doc-tag${m.tipoDocumento === '03' ? ' ccf' : ''}`}>{tipoLabel(m.tipoDocumento)}</span>
+                        : <span style={{ color: 'var(--fg-4)' }}>—</span>}
+                      {m.numeroDocumento && <div className="cell-mono" style={{ color: 'var(--fg-3)', marginTop: 3, fontSize: 11 }}>{docCorto}</div>}
                     </td>
-                    <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)' }}>{docCorto}</code></td>
-                    <td style={{ fontWeight: 500 }}>{r.proveedor}</td>
-                    <td><code style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>{r.nrc}</code></td>
-                    <td className="muted">{r.descripcion}</td>
+                    <td style={{ maxWidth: 280 }}>
+                      <div style={{ fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.proveedor}>{r.proveedor}</div>
+                      <div className="cell-mono" style={{ fontSize: 11, color: 'var(--fg-3)' }}>NRC {r.nrc || '—'}</div>
+                    </td>
+                    <td className="muted" style={{ maxWidth: 360, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={r.descripcion}>{r.descripcion}</td>
                     <td className="num">{fmt(base)}</td>
-                    <td className="num" style={{ color: 'var(--success-text)' }}>{fmt(r.ivaCredito)}</td>
+                    <td className="num" style={{ color: num(r.ivaCredito) > 0 ? 'var(--brand-primary-700)' : 'var(--fg-4)', fontWeight: 500 }}>{fmt(r.ivaCredito)}</td>
                     <td className="num"><strong>{fmt(r.monto)}</strong></td>
                   </tr>
                 );
@@ -176,4 +216,10 @@ export function ContabilidadComprasPage() {
       </div>
     </div>
   );
+}
+
+const TIPOS: Record<string, string> = { '01': 'FE 01', '03': 'CCF 03', '05': 'NC 05', '06': 'ND 06', '11': 'FEX 11', '14': 'FSE 14' };
+function tipoLabel(t?: string): string {
+  if (!t) return '—';
+  return TIPOS[t] ?? t;
 }
