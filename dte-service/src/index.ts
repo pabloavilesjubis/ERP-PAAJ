@@ -1,3 +1,5 @@
+// Fechas y horas de los DTE en hora de El Salvador aunque el servidor corra en UTC
+process.env.TZ = process.env.TZ || 'America/El_Salvador';
 import 'dotenv/config';
 import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';

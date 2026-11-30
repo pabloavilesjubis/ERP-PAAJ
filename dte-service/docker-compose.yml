@@ -56,6 +56,8 @@ services:
       - .env
     environment:
       NODE_ENV: production
+      # Hora local de El Salvador: fecEmi/horEmi de los DTE y las fechas de anulación y contingencia
+      TZ: America/El_Salvador
       FIRMADOR_URL: http://firmador:8113
       STORAGE_DIR: /app/data              # PDFs, JSONs, tickets generados
       # Conexión a Postgres: ahora apunta a SUPABASE. Las vars PGHOST/PGPORT/
