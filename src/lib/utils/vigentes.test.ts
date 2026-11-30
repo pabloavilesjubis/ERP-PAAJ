@@ -1,0 +1,21 @@
+import { describe, expect, it } from 'vitest';
+import type { VentaConsumidor } from '@/types/domain';
+import { buildAnexoConsumidorFinal } from './anexo-consumidor-final';
+import { vigentes } from './vigentes';
+
+const venta = (id: string, monto: string, anulado?: boolean) => ({
+  id, fecha: '2026-11-30', descripcion: 'Venta', monto,
+  metadata: { numeroControl: `DTE-01-M001P000-00000000000000${id}`, codigoGeneracion: `CG-${id}`, selloRecibido: `S-${id}`, ...(anulado ? { anulado: true } : {}) },
+}) as unknown as VentaConsumidor;
+
+describe('ventas invalidadas', () => {
+  const ventas = [venta('1', '100.00'), venta('2', '3138.89', true)];
+  it('no suman en los totales', () => {
+    expect(vigentes(ventas).map(v => v.id)).toEqual(['1']);
+  });
+  it('no van al anexo de consumidor final', () => {
+    const r = buildAnexoConsumidorFinal({ month: 10, year: 2026, ventas });
+    expect(r.rowCount).toBe(1);
+    expect(r.totalAmount).toBeCloseTo(100, 2);
+  });
+});

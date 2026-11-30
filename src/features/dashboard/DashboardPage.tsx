@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { vigentes } from '@/lib/utils/vigentes';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { Button } from '@/components/ui/Button';
 import { MONTHS } from '@/config/constants';
@@ -22,8 +23,8 @@ export function DashboardPage() {
   const monthsData = useMemo(() => {
     if (mode === 'annual') {
       return Array.from({ length: 12 }, (_, mi) => {
-        const vc = data.ventasConsumidor.filter(r => inPeriod(r.fecha, mi, year)).reduce((s, r) => s + num(r.monto), 0);
-        const vt = data.ventasContribuyente.filter(r => inPeriod(r.fecha, mi, year)).reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
+        const vc = vigentes(data.ventasConsumidor).filter(r => inPeriod(r.fecha, mi, year)).reduce((s, r) => s + num(r.monto), 0);
+        const vt = vigentes(data.ventasContribuyente).filter(r => inPeriod(r.fecha, mi, year)).reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
         const { cp, fin } = splitCompras(data.compras.filter(r => inPeriod(r.fecha, mi, year)));
         return { label: MONTHS[mi].slice(0, 3), total: vc + vt, cp, fin };
       });
@@ -32,8 +33,8 @@ export function DashboardPage() {
       const offset = month - 5 + i;
       const mi = ((offset % 12) + 12) % 12;
       const yi = year + Math.floor(offset / 12);
-      const vc = data.ventasConsumidor.filter(r => inPeriod(r.fecha, mi, yi)).reduce((s, r) => s + num(r.monto), 0);
-      const vt = data.ventasContribuyente.filter(r => inPeriod(r.fecha, mi, yi)).reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
+      const vc = vigentes(data.ventasConsumidor).filter(r => inPeriod(r.fecha, mi, yi)).reduce((s, r) => s + num(r.monto), 0);
+      const vt = vigentes(data.ventasContribuyente).filter(r => inPeriod(r.fecha, mi, yi)).reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
       const { cp, fin } = splitCompras(data.compras.filter(r => inPeriod(r.fecha, mi, yi)));
       return { label: MONTHS[mi].slice(0, 3), total: vc + vt, cp, fin };
     });

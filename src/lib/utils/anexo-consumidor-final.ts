@@ -1,4 +1,5 @@
 import { inPeriod, newId, num } from './format';
+import { vigentes } from '@/lib/utils/vigentes';
 import type { ReporteGenerado, VentaConsumidor } from '@/types/domain';
 
 /**
@@ -68,7 +69,8 @@ export function buildAnexoConsumidorFinal(opts: AnexoBuildOptions): AnexoBuildRe
   const monthOneBased = month + 1;
 
   // Filtra el período exacto y exige metadata DTE (sello + código + número de control).
-  const eligibles = ventas
+  // Las facturas invalidadas ante el MH no van al anexo
+  const eligibles = vigentes(ventas)
     .filter(v => inPeriod(v.fecha, month, year))
     .sort((a, b) => b.fecha.localeCompare(a.fecha));   // descendente por fecha
 

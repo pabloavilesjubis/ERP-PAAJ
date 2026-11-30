@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { vigentes } from '@/lib/utils/vigentes';
 import { Icon } from '@/components/icons/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input, Select } from '@/components/ui/Field';
@@ -14,8 +15,8 @@ export function ContabilidadVentasPage() {
   const data = useDataStore(s => s.data);
   const [tab, setTab] = useState<Tab>('ccf');
 
-  const totalCCF = data.ventasContribuyente.reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
-  const totalFCF = data.ventasConsumidor.reduce((s, r) => s + num(r.monto), 0);
+  const totalCCF = vigentes(data.ventasContribuyente).reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
+  const totalFCF = vigentes(data.ventasConsumidor).reduce((s, r) => s + num(r.monto), 0);
 
   return (
     <div>
@@ -74,8 +75,8 @@ function CcfTab() {
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [data.ventasContribuyente, clienteNrc, desde, hasta, search]);
 
-  const totalGravado = filtered.reduce((s, r) => s + num(r.gravado), 0);
-  const totalExento = filtered.reduce((s, r) => s + num(r.exento), 0);
+  const totalGravado = vigentes(filtered).reduce((s, r) => s + num(r.gravado), 0);
+  const totalExento = vigentes(filtered).reduce((s, r) => s + num(r.exento), 0);
   const totalIva = totalGravado * IVA_RATE;
 
   return (
@@ -184,7 +185,7 @@ function FcfTab() {
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [data.ventasConsumidor, vendedor, desde, hasta, search]);
 
-  const totalMonto = filtered.reduce((s, r) => s + num(r.monto), 0);
+  const totalMonto = vigentes(filtered).reduce((s, r) => s + num(r.monto), 0);
   const totalIva = totalMonto * IVA_RATE / (1 + IVA_RATE);
   const baseTotal = totalMonto - totalIva;
 

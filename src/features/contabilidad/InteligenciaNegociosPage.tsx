@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { vigentes } from '@/lib/utils/vigentes';
 import { Icon } from '@/components/icons/Icon';
 import { Field, Select } from '@/components/ui/Field';
 import { KpiCard } from '@/components/ui/KpiCard';
@@ -46,8 +47,8 @@ export function InteligenciaNegociosPage() {
 
   /* ───── Cálculos por año ───── */
   const yearStats = useMemo(() => {
-    const vc = data.ventasConsumidor.filter(v => inYear(v.fecha, year));
-    const vt = data.ventasContribuyente.filter(v => inYear(v.fecha, year));
+    const vc = vigentes(data.ventasConsumidor).filter(v => inYear(v.fecha, year));
+    const vt = vigentes(data.ventasContribuyente).filter(v => inYear(v.fecha, year));
     const cp = data.compras.filter(c => inYear(c.fecha, year));
 
     const totalVentasFCF = vc.reduce((s, r) => s + num(r.monto), 0);
@@ -100,7 +101,7 @@ export function InteligenciaNegociosPage() {
   /* ───── Top clientes (CCF) ───── */
   const topClientes = useMemo(() => {
     const map = new Map<string, { nombre: string; nrc: string; total: number; count: number }>();
-    for (const v of data.ventasContribuyente) {
+    for (const v of vigentes(data.ventasContribuyente)) {
       if (!inYear(v.fecha, year)) continue;
       const key = v.nrc || v.cliente;
       const cur = map.get(key) ?? { nombre: v.cliente, nrc: v.nrc, total: 0, count: 0 };
@@ -114,10 +115,10 @@ export function InteligenciaNegociosPage() {
   /* ───── Tendencia mensual (12 meses) ───── */
   const monthlyTrend = useMemo(() => {
     return Array.from({ length: 12 }, (_, mi) => {
-      const ventasFCF = data.ventasConsumidor
+      const ventasFCF = vigentes(data.ventasConsumidor)
         .filter(v => inPeriod(v.fecha, mi, year))
         .reduce((s, r) => s + num(r.monto), 0);
-      const ventasCCF = data.ventasContribuyente
+      const ventasCCF = vigentes(data.ventasContribuyente)
         .filter(v => inPeriod(v.fecha, mi, year))
         .reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
       const compras = data.compras
@@ -127,7 +128,7 @@ export function InteligenciaNegociosPage() {
         .filter(c => inPeriod(c.fecha, mi, year))
         .reduce((s, r) => s + num(r.ivaCredito), 0);
       const ivaDeb = (ventasFCF * IVA_RATE / (1 + IVA_RATE))
-        + (data.ventasContribuyente.filter(v => inPeriod(v.fecha, mi, year)).reduce((s, r) => s + num(r.gravado), 0) * IVA_RATE);
+        + (vigentes(data.ventasContribuyente).filter(v => inPeriod(v.fecha, mi, year)).reduce((s, r) => s + num(r.gravado), 0) * IVA_RATE);
       return {
         label: MONTHS[mi].slice(0, 3),
         ventas: ventasFCF + ventasCCF,

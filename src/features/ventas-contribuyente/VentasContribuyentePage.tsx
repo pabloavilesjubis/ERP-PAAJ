@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { vigentes } from '@/lib/utils/vigentes';
 import { DteVentaAcciones, ventaTieneDte } from '@/features/facturacion/DteVentaAcciones';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
@@ -138,11 +139,13 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
   const jsonRef = useRef<HTMLInputElement>(null);
 
   const rows = data.ventasContribuyente.filter(r => matchesPeriod(r.fecha, mode, month, year));
-  const totalGravado = rows.reduce((s, r) => s + num(r.gravado), 0);
-  const totalExento = rows.reduce((s, r) => s + num(r.exento), 0);
+  // Los CCF invalidados se listan, pero no suman
+  const rowsVig = vigentes(rows);
+  const totalGravado = rowsVig.reduce((s, r) => s + num(r.gravado), 0);
+  const totalExento = rowsVig.reduce((s, r) => s + num(r.exento), 0);
   const totalIva = totalGravado * IVA_RATE;
-  const totalRetenido = rows.reduce((s, r) => s + num(r.metadata?.retencionRenta ?? 0), 0);
-  const countRetenidas = rows.filter(r => num(r.metadata?.retencionRenta ?? 0) > 0).length;
+  const totalRetenido = rowsVig.reduce((s, r) => s + num(r.metadata?.retencionRenta ?? 0), 0);
+  const countRetenidas = rowsVig.filter(r => num(r.metadata?.retencionRenta ?? 0) > 0).length;
 
   // Clientes disponibles para autocomplete (incluye "Ambos")
   const clientesOptions = data.contribuyentes.filter(
@@ -665,7 +668,7 @@ function ReportesTab({ data, setCollection, month, year }: ReportesProps) {
   const reportesPeriodoActual = reportes.filter(r => r.periodoYear === year && r.periodoMonth === month + 1);
 
   // Preview de cuántos CCF se exportarán en el mes seleccionado.
-  const eligiblesPreview = data.ventasContribuyente.filter(v =>
+  const eligiblesPreview = vigentes(data.ventasContribuyente).filter(v =>
     matchesPeriod(v.fecha, 'monthly', month, year)
     && !!v.metadata?.claseDocumento
     && !!v.metadata?.tipoDocumento

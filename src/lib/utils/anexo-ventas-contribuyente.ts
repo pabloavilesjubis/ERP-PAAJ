@@ -1,4 +1,5 @@
 import { IVA_RATE } from '@/config/constants';
+import { vigentes } from '@/lib/utils/vigentes';
 import { inPeriod, newId, num } from './format';
 import type { ReporteGenerado, VentaContribuyente } from '@/types/domain';
 
@@ -69,7 +70,8 @@ export function buildAnexoVentasContribuyente(
   const { month, year, ventas, tipoIngreso = '02' } = opts;
   const monthOneBased = month + 1;
 
-  const eligibles = ventas
+  // Los CCF invalidados ante el MH no van al anexo
+  const eligibles = vigentes(ventas)
     .filter(v => inPeriod(v.fecha, month, year))
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 

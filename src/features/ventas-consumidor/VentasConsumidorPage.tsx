@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { vigentes } from '@/lib/utils/vigentes';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -95,7 +96,8 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
   const fileRef = useRef<HTMLInputElement>(null);
 
   const rows = data.ventasConsumidor.filter(r => matchesPeriod(r.fecha, mode, month, year));
-  const totalMonto = rows.reduce((s, r) => s + num(r.monto), 0);
+  // Las facturas invalidadas se listan, pero no suman
+  const totalMonto = vigentes(rows).reduce((s, r) => s + num(r.monto), 0);
   const totalIva = totalMonto * IVA_RATE;
   const hasPosData = rows.some(r => r.metadata?.source === 'pos');
 
@@ -311,7 +313,7 @@ function ReportesTab({ data, setCollection, month, year }: MovimientosProps) {
   const reportesPeriodoActual = reportes.filter(r => r.periodoYear === year && r.periodoMonth === month + 1);
 
   // Para previsualizar cuántas facturas exportables hay en el período actual
-  const eligiblesPreview = data.ventasConsumidor.filter(v =>
+  const eligiblesPreview = vigentes(data.ventasConsumidor).filter(v =>
     inPeriod(v.fecha, month, year) && v.metadata?.numeroControl && v.metadata?.codigoGeneracion,
   );
   const totalSinMetadata = data.ventasConsumidor.filter(v =>
