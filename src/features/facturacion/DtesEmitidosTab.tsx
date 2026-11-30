@@ -1,4 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api/client';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -68,6 +70,8 @@ export function DtesEmitidosTab({ onCrearNc }: DtesEmitidosTabProps) {
         anulado: !!v.metadata?.anulado,
         documentoJws: v.metadata?.documentoJws,
         montoIva: num(v.metadata?.iva ?? 0),
+        nit: (v.metadata as { nit?: string } | undefined)?.nit,
+        dui: (v.metadata as { dui?: string } | undefined)?.dui,
       }));
     const fromCcf: DteEmitido[] = ventasContribuyente
       .filter(v => v.metadata?.numeroDocumento && v.metadata?.tipoDocumento === '03')
@@ -455,10 +459,23 @@ export function AnularModal({
 
   const [tipoAnulacion, setTipoAnulacion] = useState<'1' | '2' | '3'>('2');
   const [motivo, setMotivo] = useState('');
-  const [nombreResp, setNombreResp] = useState('');
-  const [docResp, setDocResp] = useState('');
-  const [nombreSol, setNombreSol] = useState(initialReceptor.nombre);
-  const [docSol, setDocSol] = useState(initialReceptor.numDocumento);
+  // Una sola persona responde y solicita la anulación (nombre + DUI). Se llena
+  // con el titular de la empresa o con la última persona que anuló.
+  const recordada = leerPersonaAnula();
+  const [nombreResp, setNombreResp] = useState(recordada?.nombre ?? '');
+  const [docResp, setDocResp] = useState(recordada?.documento ?? '');
+  const empresa = useQuery({
+    queryKey: ['company'],
+    queryFn: () => api.get<{ emisor: { emisor_nombre?: string; emisor_dui?: string | null } | null }>('/v2/company'),
+    staleTime: 5 * 60_000,
+  });
+  useEffect(() => {
+    const e = empresa.data?.emisor;
+    if (!e) return;
+    if (!nombreResp && e.emisor_dui) setNombreResp(e.emisor_nombre ?? '');
+    if (!docResp && e.emisor_dui) setDocResp(e.emisor_dui);
+  }, [empresa.data]);
+  const [editarReceptor, setEditarReceptor] = useState(false);
   // Datos del receptor del DTE original (editables — el usuario ajusta si MH
   // los rechaza). Por default pre-llenamos con lo del JWS o placeholders.
   const [recepTipoDoc, setRecepTipoDoc] = useState(initialReceptor.tipoDocumento);
@@ -467,8 +484,10 @@ export function AnularModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const valid = motivo.trim().length >= 5 && nombreResp.trim() && docResp.trim()
-    && nombreSol.trim() && docSol.trim()
+  const docPersona = docResp.replace(/\D/g, '');
+  const tipoDocPersona = docPersona.length === 14 ? '36' : '13';
+  const valid = motivo.trim().length >= 5 && nombreResp.trim().length >= 3
+    && (docPersona.length === 9 || docPersona.length === 14)
     && recepTipoDoc && recepNumDoc.trim().length >= 3 && recepNombre.trim().length >= 5;
 
   async function ejecutar() {
@@ -490,14 +509,15 @@ export function AnularModal({
         nombreReceptor: recepNombre,
         tipoAnulacion: parseInt(tipoAnulacion, 10),
         motivoAnulacion: motivo,
-        nombreResponsable: nombreResp,
-        tipDocResponsable: '36',
-        numDocResponsable: docResp.replace(/-/g, ''),
-        nombreSolicita: nombreSol,
-        tipDocSolicita: '36',
-        numDocSolicita: docSol.replace(/-/g, ''),
+        nombreResponsable: nombreResp.trim(),
+        tipDocResponsable: tipoDocPersona,
+        numDocResponsable: docPersona,
+        nombreSolicita: nombreResp.trim(),
+        tipDocSolicita: tipoDocPersona,
+        numDocSolicita: docPersona,
       };
       const result = await annulDte(payload as unknown as Record<string, unknown>);
+      guardarPersonaAnula({ nombre: nombreResp.trim(), documento: docResp.trim() });
       onAnulado({
         codigoGeneracionEvento: result.codigoGeneracionEvento,
         selloEvento: result.selloEvento,
@@ -547,62 +567,57 @@ export function AnularModal({
         />
       </Field>
 
-      {/* Datos del RECEPTOR — deben coincidir con lo del DTE original */}
+      {/* Receptor del DTE original: se toma del documento; el MH valida que coincida */}
       <div style={{
-        background: 'var(--surface-2)',
-        border: '1px solid var(--border)',
-        padding: 'var(--s-3)',
-        borderRadius: 'var(--r-md)',
-        marginTop: 'var(--s-3)',
+        background: 'var(--surface-2)', border: '1px solid var(--border)', padding: 'var(--s-3)',
+        borderRadius: 'var(--r-md)', marginTop: 'var(--s-3)', fontSize: 'var(--text-sm)',
       }}>
-        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginBottom: 6 }}>
-          Datos del <strong>receptor original</strong> del DTE — el MH valida que coincidan con lo que envió.
-          {!receptorOriginal && (
-            <span style={{ color: 'var(--warning-text)', display: 'block', marginTop: 4 }}>
-              ⚠ El DTE fue a consumidor anónimo. Usa los placeholders convencionales si MH los rechaza prueba variaciones.
-            </span>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}>
+          <div>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)' }}>Receptor del documento</div>
+            <strong>{recepNombre}</strong>
+            <div className="muted" style={{ fontSize: 'var(--text-xs)' }}>
+              {({ '13': 'DUI', '36': 'NIT', '02': 'Carnet de residente', '03': 'Pasaporte', '37': 'Documento' } as Record<string, string>)[recepTipoDoc] ?? 'Doc.'} {recepNumDoc}
+              {' · '}{receptorOriginal ? 'tomado del DTE firmado' : desdeVenta ? 'tomado de la venta' : 'consumidor final sin datos'}
+            </div>
+          </div>
+          {!editarReceptor && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setEditarReceptor(true)}
+              title="Solo si el MH rechaza la anulación porque el receptor no coincide">Corregir</button>
           )}
         </div>
-        <div className="two-col">
-          <Field label="Tipo de documento *">
-            <Select value={recepTipoDoc} onChange={e => setRecepTipoDoc(e.target.value)}>
-              <option value="13">13 — DUI</option>
-              <option value="36">36 — NIT</option>
-              <option value="02">02 — Carnet de Residente</option>
-              <option value="03">03 — Pasaporte</option>
-              <option value="37">37 — Otro</option>
-            </Select>
-          </Field>
-          <Field label="Número de documento *">
-            <Input type="text" value={recepNumDoc} onChange={e => setRecepNumDoc(e.target.value)} />
-          </Field>
-        </div>
-        <Field label="Nombre / Razón social del receptor *">
-          <Input type="text" value={recepNombre} onChange={e => setRecepNombre(e.target.value)} />
-        </Field>
+        {editarReceptor && (
+          <div style={{ marginTop: 'var(--s-2)' }}>
+            <div className="two-col">
+              <Field label="Tipo de documento">
+                <Select value={recepTipoDoc} onChange={e => setRecepTipoDoc(e.target.value)}>
+                  <option value="13">13 — DUI</option>
+                  <option value="36">36 — NIT</option>
+                  <option value="02">02 — Carnet de Residente</option>
+                  <option value="03">03 — Pasaporte</option>
+                  <option value="37">37 — Otro</option>
+                </Select>
+              </Field>
+              <Field label="Número de documento">
+                <Input type="text" value={recepNumDoc} onChange={e => setRecepNumDoc(e.target.value)} />
+              </Field>
+            </div>
+            <Field label="Nombre / Razón social">
+              <Input type="text" value={recepNombre} onChange={e => setRecepNombre(e.target.value)} />
+            </Field>
+          </div>
+        )}
       </div>
 
-      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 8 }}>
-        Responsable de la anulación (quien autoriza desde tu empresa):
+      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 'var(--s-3)' }}>
+        Quién anula (queda como responsable y solicitante ante el MH):
       </div>
       <div className="two-col">
-        <Field label="Nombre del responsable *">
+        <Field label="Nombre *">
           <Input type="text" value={nombreResp} onChange={e => setNombreResp(e.target.value)} />
         </Field>
-        <Field label="NIT del responsable *">
-          <Input type="text" placeholder="06140000000000" value={docResp} onChange={e => setDocResp(e.target.value)} />
-        </Field>
-      </div>
-
-      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 8 }}>
-        Solicitante (quien pidió la anulación; normalmente el cliente):
-      </div>
-      <div className="two-col">
-        <Field label="Nombre del solicitante *">
-          <Input type="text" value={nombreSol} onChange={e => setNombreSol(e.target.value)} />
-        </Field>
-        <Field label="NIT/DUI del solicitante *">
-          <Input type="text" value={docSol} onChange={e => setDocSol(e.target.value)} />
+        <Field label="DUI *">
+          <Input type="text" inputMode="numeric" placeholder="01234567-8" value={docResp} onChange={e => setDocResp(e.target.value)} />
         </Field>
       </div>
 
@@ -614,6 +629,14 @@ export function AnularModal({
       )}
     </Modal>
   );
+}
+
+const PERSONA_ANULA_KEY = 'erp.anulacion.persona';
+function leerPersonaAnula(): { nombre: string; documento: string } | null {
+  try { const v = JSON.parse(localStorage.getItem(PERSONA_ANULA_KEY) ?? 'null'); return v?.nombre ? v : null; } catch { return null; }
+}
+function guardarPersonaAnula(p: { nombre: string; documento: string }) {
+  try { localStorage.setItem(PERSONA_ANULA_KEY, JSON.stringify(p)); } catch { /* sin almacenamiento */ }
 }
 
 /**
