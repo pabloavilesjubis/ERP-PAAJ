@@ -23,7 +23,8 @@ export function configForTenant(globalCfg: Config, emisor: TenantEmisorFull): Co
     MH_PASSWORD: emisor.mh_password,
     FIRMADOR_NIT: emisor.mh_nit,                  // típicamente el mismo NIT
     FIRMADOR_PASSWORD: emisor.firmador_password,
-    EMISOR_NRC: emisor.emisor_nrc,
+    // El MH exige solo dígitos ("332117-2" → "3321172"), aunque la empresa lo registre con guion
+    EMISOR_NRC: emisor.emisor_nrc.replace(/\D/g, ''),
     EMISOR_NOMBRE: emisor.emisor_nombre,
     EMISOR_COD_ACTIVIDAD: emisor.emisor_cod_actividad,
     EMISOR_DESC_ACTIVIDAD: emisor.emisor_desc_actividad,
