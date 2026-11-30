@@ -16,7 +16,7 @@ import {
   downloadDtePdf, downloadDteTicket, extractPdfData, type PdfData,
 } from '@/lib/dte/pdf';
 import {
-  buildCcfData, buildFcfData, buildFseData, buildNcData, calcCartTotals,
+  buildCcfData, buildFcfData, buildFseData, buildNcData, calcCartTotals, lineasParaDte,
   type CartLine, type NcReference,
 } from '@/lib/dte/payload';
 import {
@@ -165,7 +165,9 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
   }, [baseClientes, tipoDte]);
 
   const cliente = clientesElegibles.find(c => c.id === clienteId) ?? null;
-  const totals = calcCartTotals(cart, tipoDte);
+  // Precios llevados a la convención del documento (precio + IVA / IVA incluido)
+  const dteLines = lineasParaDte(cart, tipoDte);
+  const totals = calcCartTotals(dteLines, tipoDte);
 
   function addToCart(p: Producto) {
     setResult(null);
@@ -181,6 +183,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
         producto: p,
         cantidad: 1,
         precioUnitario: num(p.precioUnitario),
+        modo: p.precioModo,
       }];
     });
   }
@@ -281,23 +284,23 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       switch (tipoDte) {
         case 'fcf':
           data = buildFcfData({
-            consecutivo: consecutivoArg, lines: cart, receptor: cliente,
+            consecutivo: consecutivoArg, lines: dteLines, receptor: cliente,
           });
           break;
         case 'ccf':
           data = buildCcfData({
-            consecutivo: consecutivoArg, lines: cart, receptor: cliente!,
+            consecutivo: consecutivoArg, lines: dteLines, receptor: cliente!,
           });
           break;
         case 'fse':
           data = buildFseData({
-            consecutivo: consecutivoArg, lines: cart, sujetoExcluido: cliente!,
+            consecutivo: consecutivoArg, lines: dteLines, sujetoExcluido: cliente!,
           });
           break;
         case 'nc':
           data = buildNcData({
             consecutivo: consecutivoArg,
-            lines: cart,
+            lines: dteLines,
             receptor: cliente!,
             ncRef: ncContext!.ref,
           });
@@ -317,7 +320,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       await persistVenta({
         tipo: tipoDte,
         cliente,
-        cart,
+        cart: dteLines,
         totals,
         emitResult: res,
         documentoJws: res.documento,
@@ -742,14 +745,33 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
                   />
                   <span style={{ color: 'var(--fg-3)' }}>×</span>
                   <input
-                    type="number"
-                    step="0.01"
-                    value={l.precioUnitario}
-                    onChange={e => updateLine(l.producto.id, { precioUnitario: num(e.target.value) })}
+                    type="text"
+                    inputMode="decimal"
+                    aria-label={`Precio de ${l.producto.nombre}`}
+                    value={l.precioTexto ?? String(l.precioUnitario)}
+                    onChange={e => {
+                      // Texto libre para poder escribir "12." o "12,50"; el número se toma de lo válido
+                      const t = e.target.value.replace(/[^0-9.,]/g, '');
+                      const n = Number(t.replace(',', '.'));
+                      updateLine(l.producto.id, { precioTexto: t, precioUnitario: Number.isFinite(n) ? n : 0 });
+                    }}
+                    onBlur={() => updateLine(l.producto.id, { precioTexto: undefined })}
                     style={{ width: 80, padding: '2px 6px', fontSize: 'var(--text-xs)', border: '1px solid var(--border)', borderRadius: 4 }}
                   />
+                  {tipoDte !== 'fse' && (
+                    <select
+                      aria-label={`IVA de ${l.producto.nombre}`}
+                      value={l.modo ?? (tipoDte === 'fcf' ? 'con_iva' : 'mas_iva')}
+                      onChange={e => updateLine(l.producto.id, { modo: e.target.value as 'mas_iva' | 'con_iva' })}
+                      title="¿El precio que escribiste ya incluye el IVA o se le suma?"
+                      style={{ padding: '2px 4px', fontSize: 'var(--text-xs)', border: '1px solid var(--border)', borderRadius: 4 }}
+                    >
+                      <option value="mas_iva">+ IVA</option>
+                      <option value="con_iva">IVA incl.</option>
+                    </select>
+                  )}
                   <span style={{ marginLeft: 'auto', fontWeight: 600 }}>
-                    {fmt(l.cantidad * l.precioUnitario)}
+                    {fmt(l.cantidad * (dteLines.find(x => x.producto.id === l.producto.id)?.precioUnitario ?? l.precioUnitario))}
                   </span>
                 </div>
               </div>

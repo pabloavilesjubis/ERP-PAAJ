@@ -15,6 +15,25 @@ export interface CartLine {
   cantidad: number;
   /** Precio unitario al momento de agregarse (puede haber sido editado). */
   precioUnitario: number;
+  /** 'mas_iva': el precio es sin IVA; 'con_iva': lo incluye. Sin valor: según el documento (como antes). */
+  modo?: 'mas_iva' | 'con_iva';
+  /** Lo que el cajero está escribiendo en el precio (para aceptar "12." o "12,5") */
+  precioTexto?: string;
+}
+
+/**
+ * Pasa las líneas del carrito a la convención de precio de cada documento:
+ * factura de consumidor (FCF) con IVA incluido, CCF y NC sin IVA. Una línea
+ * «precio + IVA» en una FCF se cobra con el 13 % encima; una «IVA incluido» en
+ * un CCF se lleva a su base sin IVA. La FSE no lleva IVA.
+ */
+export function lineasParaDte(lines: CartLine[], tipo: DteTipo): CartLine[] {
+  return lines.map(l => {
+    if (!l.modo || tipo === 'fse') return l;
+    if (tipo === 'fcf' && l.modo === 'mas_iva') return { ...l, precioUnitario: round2(l.precioUnitario * (1 + IVA_RATE)) };
+    if (tipo !== 'fcf' && l.modo === 'con_iva') return { ...l, precioUnitario: round2(l.precioUnitario / (1 + IVA_RATE)) };
+    return l;
+  });
 }
 
 const IVA_RATE = 0.13;

@@ -17,6 +17,7 @@ interface FormState {
   uniMedida: string;
   codActividad: string;
   activo: boolean;
+  precioModo: '' | 'mas_iva' | 'con_iva';
 }
 
 const emptyForm: FormState = {
@@ -28,6 +29,7 @@ const emptyForm: FormState = {
   uniMedida: '59',
   codActividad: '',
   activo: true,
+  precioModo: 'mas_iva',
 };
 
 const TIPO_OPTIONS = [
@@ -78,6 +80,7 @@ export function ProductosTab() {
       uniMedida: String(p.uniMedida),
       codActividad: p.codActividad ?? '',
       activo: p.activo,
+      precioModo: p.precioModo ?? '',
     });
     setEditId(p.id);
     setShowModal(true);
@@ -95,6 +98,7 @@ export function ProductosTab() {
       uniMedida: parseInt(form.uniMedida, 10) || 59,
       codActividad: form.codActividad.trim() || undefined,
       activo: form.activo,
+      precioModo: form.precioModo || undefined,
     };
     const next = editId
       ? productos.map(p => p.id === editId ? payload : p)
@@ -172,7 +176,10 @@ export function ProductosTab() {
                       {p.tipo === 'servicio' ? 'Servicio' : 'Bien'}
                     </span>
                   </td>
-                  <td className="num"><strong>{fmt(p.precioUnitario)}</strong></td>
+                  <td className="num">
+                    <strong>{fmt(p.precioUnitario)}</strong>
+                    {p.precioModo && <div className="muted" style={{ fontSize: 'var(--text-xs)' }}>{p.precioModo === 'mas_iva' ? '+ IVA' : 'IVA incl.'}</div>}
+                  </td>
                   <td className="muted" style={{ fontSize: 'var(--text-xs)' }}>{p.uniMedida}</td>
                   <td>
                     {p.activo
@@ -231,14 +238,21 @@ export function ProductosTab() {
             />
           </Field>
           <div className="two-col">
-            <Field label="Precio unitario (sin IVA) *">
+            <Field label="Precio unitario *">
               <Input
-                type="number"
-                step="0.01"
+                type="text"
+                inputMode="decimal"
                 placeholder="0.00"
                 value={form.precioUnitario}
-                onChange={e => setForm(p => ({ ...p, precioUnitario: e.target.value }))}
+                onChange={e => setForm(p => ({ ...p, precioUnitario: e.target.value.replace(/[^0-9.,]/g, '').replace(',', '.') }))}
               />
+            </Field>
+            <Field label="El precio es">
+              <Select value={form.precioModo} onChange={e => setForm(p => ({ ...p, precioModo: e.target.value as FormState['precioModo'] }))}>
+                <option value="mas_iva">Más IVA (se le suma el 13 %)</option>
+                <option value="con_iva">Con IVA incluido</option>
+                <option value="">Según el documento (factura con IVA, CCF sin IVA)</option>
+              </Select>
             </Field>
             <Field label="Unidad de medida (CAT-014)">
               <Select value={form.uniMedida} onChange={e => setForm(p => ({ ...p, uniMedida: e.target.value }))}>

@@ -239,7 +239,15 @@ export interface Producto {
    *  distintas. */
   codActividad?: string;
   activo: boolean;
+  /**
+   * Cómo está expresado el precio: 'mas_iva' = precio sin IVA (se le suma el 13 %),
+   * 'con_iva' = el IVA ya va incluido. Sin valor: como antes, según el documento
+   * (factura de consumidor con IVA incluido, CCF sin IVA).
+   */
+  precioModo?: PrecioModo;
 }
+
+export type PrecioModo = 'mas_iva' | 'con_iva';
 
 /* ──────────────────────── Correlativos DTE ──────────────────────── */
 

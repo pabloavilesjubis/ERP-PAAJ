@@ -42,6 +42,7 @@ interface ApiRowContribuyente {
 interface ApiRowProducto {
   id: number; codigo: string | null; nombre: string; tipo: 'producto' | 'servicio';
   precio_unitario: string; uni_medida: number;
+  metadata?: { descripcion?: string; codActividad?: string; precioModo?: string; activo?: boolean } | null;
 }
 interface ApiRowCorrelativo {
   tipo_dte: '01' | '03' | '05' | '14'; ultimo_consumido: number;
@@ -53,6 +54,8 @@ export class ApiAdapter implements DataAdapter {
   readonly kind = 'api' as const;
   private lastSnapshot: AppData | null = null;
   /** local_id → server_id, indexado por colección. */
+  /** Metadata de cada producto tal como vino del servidor (para no perder claves al guardar). */
+  private prodMeta = new Map<string, Record<string, unknown>>();
   private serverIds = new Map<string, number>();
 
   private srvKey(kind: Kind, localId: string): string { return `${kind}::${localId}`; }
@@ -140,12 +143,16 @@ export class ApiAdapter implements DataAdapter {
     const prodMapped: Producto[] = productos.items.map(p => {
       const localId = newId();
       this.setSrvId('producto', localId, p.id);
+      this.prodMeta.set(localId, (p.metadata ?? {}) as Record<string, unknown>);
       return {
         id: localId, codigo: p.codigo ?? undefined,
         nombre: p.nombre, tipo: (p.tipo === 'servicio' ? 'servicio' : 'bien') as Producto['tipo'],
         precioUnitario: String(p.precio_unitario),
         uniMedida: p.uni_medida,
-        activo: true,
+        descripcion: p.metadata?.descripcion ?? undefined,
+        codActividad: p.metadata?.codActividad ?? undefined,
+        precioModo: p.metadata?.precioModo === 'mas_iva' || p.metadata?.precioModo === 'con_iva' ? p.metadata.precioModo : undefined,
+        activo: p.metadata?.activo !== false,
       };
     });
 
@@ -339,7 +346,15 @@ export class ApiAdapter implements DataAdapter {
       tipo: p.tipo === 'servicio' ? 'servicio' : 'producto',
       precio_unitario: Number(p.precioUnitario) || 0,
       uni_medida: p.uniMedida,
-      metadata: {},
+      metadata: {
+        // Lo que ya tenía el producto en el servidor se conserva; estos campos se reemplazan
+        ...Object.fromEntries(Object.entries(this.prodMeta.get(p.id) ?? {})
+          .filter(([k]) => !['descripcion', 'codActividad', 'precioModo', 'activo'].includes(k))),
+        ...(p.descripcion ? { descripcion: p.descripcion } : {}),
+        ...(p.codActividad ? { codActividad: p.codActividad } : {}),
+        ...(p.precioModo ? { precioModo: p.precioModo } : {}),
+        ...(p.activo === false ? { activo: false } : {}),
+      },
     };
   }
 }
