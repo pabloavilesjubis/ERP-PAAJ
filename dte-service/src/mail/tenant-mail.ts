@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import nodemailer from 'nodemailer';
 import { decryptSecret, encryptSecret } from '../auth/crypto.js';
@@ -102,19 +102,33 @@ const NOMBRE_DTE: Record<string, string> = {
  * Envía el DTE (PDF + JSON) al receptor. Regenera el PDF si no está en disco.
  * Registra el resultado en dtes.email_envio.
  */
-export async function sendDteMail(tenantId: number, codigoGeneracion: string, storageDir: string, to?: string | null): Promise<{ to: string[] }> {
+export async function sendDteMail(tenantId: number, codigoGeneracion: string, storageDir: string, to?: string | null,
+  opts: { pdf?: Buffer | null; auto?: boolean; cc?: string | null } = {}): Promise<{ to: string[]; cc?: string[]; skipped?: string }> {
   const r = await query<DteRecord & { tenant_id: number }>('SELECT * FROM dtes WHERE tenant_id = $1 AND codigo_generacion = $2', [tenantId, codigoGeneracion]);
   const rec = r.rows[0];
   if (!rec) throw new ValidationError('Ese DTE no existe en esta empresa');
   const dte = rec.dte_json as unknown as Record<string, Record<string, unknown> | null>;
   const destino = (to?.trim() || rec.receptor_correo || (dte.receptor?.correo as string | undefined) || (dte.sujetoExcluido?.correo as string | undefined) || '').trim();
+  if (opts.auto) {
+    // Envío automático tras emitir: solo si la empresa lo tiene activo y el cliente trae correo
+    const cfg = await getMailSettings(tenantId);
+    if (!cfg) return { to: [], skipped: 'sin_configuracion' };
+    if (!cfg.auto_send) return { to: [], skipped: 'automatico_apagado' };
+    if (!destino) return { to: [], skipped: 'cliente_sin_correo' };
+  }
   if (!destino) throw new ValidationError('El DTE no tiene correo del receptor: indica a quién enviarlo');
   const { transporter, from, row } = await transportFor(tenantId);
 
   const outDir = path.join(storageDir, 'files');
   const pdfPath = path.join(outDir, `${rec.codigo_generacion}.pdf`);
   let pdf: Buffer;
-  try { pdf = await readFile(pdfPath); } catch {
+  if (opts.pdf?.length) {
+    // El PDF que genera el ERP (el mismo que se descarga, con el logo de la empresa)
+    if (opts.pdf.subarray(0, 5).toString('latin1') !== '%PDF-') throw new ValidationError('El archivo enviado no es un PDF');
+    await mkdir(outDir, { recursive: true });
+    await writeFile(pdfPath, opts.pdf);
+    pdf = opts.pdf;
+  } else try { pdf = await readFile(pdfPath); } catch {
     await buildDteFiles({ rec: { ...rec, erp_invoice_id: rec.codigo_generacion } as DteRecord, outDir, tenantId });
     pdf = await readFile(pdfPath);
   }
@@ -134,9 +148,11 @@ export async function sendDteMail(tenantId: number, codigoGeneracion: string, st
     <p>Puede verificarlo en <a href="https://admin.factura.gob.sv/consultaPublica?ambiente=${rec.ambiente}&codGen=${rec.codigo_generacion}&fechaEmi=${fecha}">el portal del Ministerio de Hacienda</a>.</p>
     <p>Saludos,<br>${row.from_name || emisor}</p>`;
   const toList = destino.split(/[,;]/).map(s => s.trim()).filter(Boolean);
+  // Copia: la de la configuración de la empresa más la indicada en este envío
+  const ccList = [...new Set([row.cc, opts.cc].flatMap(v => (v ?? '').split(/[,;]/)).map(v => v.trim()).filter(Boolean))];
   try {
     await transporter.sendMail({
-      from, to: toList, cc: row.cc || undefined, replyTo: row.reply_to || undefined,
+      from, to: toList, cc: ccList.length ? ccList : undefined, replyTo: row.reply_to || undefined,
       subject: `${tipo} ${rec.numero_control} · ${emisor}`, html,
       attachments: [
         { filename: `${rec.numero_control}.pdf`, content: pdf, contentType: 'application/pdf' },
@@ -152,12 +168,4 @@ export async function sendDteMail(tenantId: number, codigoGeneracion: string, st
   await query(`UPDATE dtes SET email_envio = $3::JSONB WHERE tenant_id = $1 AND codigo_generacion = $2`,
     [tenantId, codigoGeneracion, JSON.stringify({ to: toList, at: new Date().toISOString(), ok: true })]);
   return { to: toList };
-}
-
-/** Tras emitir: si la empresa tiene envío automático y el receptor trae correo, se envía sin bloquear la emisión. */
-export async function autoSendDte(tenantId: number, codigoGeneracion: string, storageDir: string, log?: { warn: (o: unknown, m: string) => void }): Promise<void> {
-  const s = await getMailSettings(tenantId);
-  if (!s?.auto_send) return;
-  try { await sendDteMail(tenantId, codigoGeneracion, storageDir); }
-  catch (e) { log?.warn({ err: e instanceof Error ? e.message : e, codigoGeneracion }, 'no se pudo enviar el DTE por correo'); }
 }

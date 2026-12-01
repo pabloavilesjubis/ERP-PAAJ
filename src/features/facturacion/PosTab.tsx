@@ -24,6 +24,8 @@ import {
 } from '@/lib/dte/client';
 import type { Compra, Contribuyente, Producto, VentaConsumidor, VentaContribuyente } from '@/types/domain';
 import { faltantesCcf } from '@/lib/dte/receptor-ccf';
+import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
+import { enviarDtePorCorreo } from '@/lib/dte/email';
 import { ActividadField } from '@/features/contribuyentes/ActividadField';
 
 type ClienteAddTipo = 'consumidor' | 'contribuyente';
@@ -112,6 +114,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
   const [showClienteModal, setShowClienteModal] = useState(false);
   const [clienteForm, setClienteForm] = useState<ClienteForm>(emptyClienteForm);
   // Modal automático tras emisión exitosa — para imprimir ticket / enviar correo
+  const [correoEnviado, setCorreoEnviado] = useState<string | null>(null);
   const [postEmit, setPostEmit] = useState<{
     pdfData: PdfData;
     receptorEmail: string | null;
@@ -340,7 +343,9 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       // Dispara modal post-emisión: ofrece imprimir ticket y enviar correo
       // sin tener que ir hasta DTEs Emitidos. Pre-llena con el JWS recién
       // firmado — extractPdfData saca emisor/items/totales del payload.
-      const fecha = new Date().toISOString().slice(0, 10);
+      // Fecha local (El Salvador), no UTC: de noche toISOString ya es el día siguiente
+      const hoy = new Date();
+      const fecha = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
       const pdfData = extractPdfData({
         tipo: tipoDte,
         codigoGeneracion: res.codigoGeneracion,
@@ -357,6 +362,16 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
         receptorEmail: cliente?.email ?? null,
         receptorNombre: cliente?.nombre ?? 'Cliente',
       });
+
+      // Envío automático al cliente con el mismo PDF que se descarga (si la empresa tiene correo configurado)
+      if (usesTenantDteApi()) {
+        enviarDtePorCorreo(pdfData, { auto: true })
+          .then(r => setCorreoEnviado(r.to.length ? `✓ PDF y JSON enviados a ${r.to.join(', ')}`
+            : ({ sin_configuracion: 'No se envió por correo: configura el Gmail de la empresa en Mi empresa → Datos fiscales.',
+                 automatico_apagado: 'No se envió por correo: el envío automático está apagado en Mi empresa.',
+                 cliente_sin_correo: 'No se envió por correo: el cliente no tiene correo registrado.' } as Record<string, string>)[r.skipped ?? ''] ?? ''))
+          .catch(err => setCorreoEnviado(`No se pudo enviar el correo: ${err instanceof Error ? err.message : err}`));
+      }
 
       // Si era NC, notifica al padre para limpiar el context
       if (tipoDte === 'nc') ncContext?.onCompleted?.();
@@ -931,11 +946,12 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
 
       {postEmit && (
         <PostEmitModal
+          correoEnviado={correoEnviado}
           pdfData={postEmit.pdfData}
           receptorEmail={postEmit.receptorEmail}
           receptorNombre={postEmit.receptorNombre}
           emisorNombre={postEmit.pdfData.emisor.nombreComercial || postEmit.pdfData.emisor.nombre}
-          onClose={() => setPostEmit(null)}
+          onClose={() => { setPostEmit(null); setCorreoEnviado(null); }}
         />
       )}
       {showClienteModal && (
@@ -1152,6 +1168,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
 /* ─────────────────────── Modal Post-Emit ─────────────────────── */
 
 interface PostEmitModalProps {
+  correoEnviado?: string | null;
   pdfData: PdfData;
   receptorEmail: string | null;
   receptorNombre: string;
@@ -1159,11 +1176,12 @@ interface PostEmitModalProps {
   onClose: () => void;
 }
 
-function PostEmitModal({ pdfData, receptorEmail, receptorNombre, emisorNombre, onClose }: PostEmitModalProps) {
+function PostEmitModal({ correoEnviado, pdfData, receptorEmail, receptorNombre, emisorNombre, onClose }: PostEmitModalProps) {
   async function imprimirTicket(): Promise<void> {
     await downloadDteTicket(pdfData, { mode: 'print' });
   }
 
+  const autoCorreo = usesTenantDteApi();
   async function enviarEImprimir(): Promise<void> {
     if (!receptorEmail) return;
     // 1) Descarga el PDF Carta para que el usuario lo adjunte al correo manualmente
@@ -1228,7 +1246,7 @@ function PostEmitModal({ pdfData, receptorEmail, receptorNombre, emisorNombre, o
         <Button onClick={imprimirTicket} leading={<Icon name="receipt" size={15} />}>
           Imprimir Ticket
         </Button>
-        <Button
+        {!autoCorreo && <Button
           onClick={enviarEImprimir}
           disabled={!receptorEmail}
           variant="secondary"
@@ -1236,10 +1254,17 @@ function PostEmitModal({ pdfData, receptorEmail, receptorNombre, emisorNombre, o
           title={receptorEmail ?? 'El cliente no tiene correo registrado'}
         >
           {receptorEmail ? `Enviar a ${receptorEmail} e Imprimir` : 'Enviar e Imprimir (sin correo)'}
-        </Button>
+        </Button>}
       </div>
 
-      {!receptorEmail && (
+      {autoCorreo && (
+        <div style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--s-3)', textAlign: 'center',
+          color: correoEnviado?.startsWith('✓') ? 'var(--success-text)' : 'var(--fg-3)' }}>
+          {correoEnviado ?? (receptorEmail ? `Enviando el PDF y el JSON a ${receptorEmail}…` : 'Enviando por correo…')}
+        </div>
+      )}
+
+      {!autoCorreo && !receptorEmail && (
         <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 'var(--s-3)', textAlign: 'center' }}>
           Para enviar por correo, agrega el email al cliente en Contribuyentes.
         </div>

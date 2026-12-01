@@ -7,7 +7,7 @@ import { useDataStore } from '@/stores/data.store';
 import { downloadJsonFile, dteJsonDocument } from '@/lib/dte/jws';
 import { downloadDtePdf, downloadDteTicket, extractPdfData } from '@/lib/dte/pdf';
 import type { VentaConsumidor, VentaContribuyente } from '@/types/domain';
-import { api } from '@/lib/api/client';
+import { enviarDtePorCorreo } from '@/lib/dte/email';
 import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
 import { AnularModal, type DteEmitido } from './DtesEmitidosTab';
 
@@ -81,7 +81,7 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
     const to = window.prompt?.('¿A qué correo enviar el DTE? (vacío = el del cliente en el documento)', m?.correo ?? m?.receptorCorreo ?? '');
     if (to === null || to === undefined) return;
     setAviso(null);
-    const r = await api.post<{ to: string[] }>(`/v2/dte/${encodeURIComponent(dte.codigoGeneracion)}/email`, { to: to.trim() || null });
+    const r = await enviarDtePorCorreo(pdfData(), { to });
     setAviso(`Enviado a ${r.to.join(', ')}`);
   };
 
