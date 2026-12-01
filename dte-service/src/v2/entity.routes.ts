@@ -26,6 +26,16 @@ function tid(req: FastifyRequest): number {
 }
 
 /** Clave de unicidad de una venta con DTE (migración 016). */
+/** El DTE (emitido por la empresa) al que corresponde una venta, por su código de generación. */
+async function dteDeVenta(tenantId: number, metadata: unknown): Promise<{ id: number; fec_emi: string } | null> {
+  const m = (metadata ?? {}) as Record<string, unknown>;
+  const key = String((m.codigoGeneracion || m.numeroDocumento) ?? '').toUpperCase();
+  if (!/^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(key)) return null;
+  const r = await query<{ id: number; fec_emi: string }>(
+    "SELECT id, to_char(fec_emi, 'YYYY-MM-DD') AS fec_emi FROM dtes WHERE tenant_id = $1 AND codigo_generacion = $2", [tenantId, key]);
+  return r.rows[0] ?? null;
+}
+
 const VENTA_DTE_KEY = "upper(COALESCE(NULLIF(metadata->>'codigoGeneracion', ''), metadata->>'numeroDocumento'))";
 const UUID_RE = '^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$';
 let ventaDteIndex: boolean | null = null;
@@ -66,6 +76,10 @@ export function registerV2EntityRoutes(app: FastifyInstance): void {
     if (kind !== 'consumidor' && kind !== 'contribuyente') {
       throw new ValidationError('kind debe ser consumidor|contribuyente');
     }
+    // Venta de un DTE emitido por esta empresa: la fecha es la de emisión firmada
+    // (la que registró el MH) y queda enlazada al DTE, aunque el navegador mande otra.
+    const dteRef = await dteDeVenta(tid(req), v.metadata);
+    if (dteRef) { v.fecha = dteRef.fec_emi; v.dte_id = v.dte_id ?? dteRef.id; }
     const params = [
       tid(req), kind, v.dte_id ?? null, v.fecha, v.descripcion ?? '',
       v.monto ?? null, v.gravado ?? null, v.exento ?? null, v.iva ?? null,
@@ -92,6 +106,8 @@ export function registerV2EntityRoutes(app: FastifyInstance): void {
   app.put('/v2/ventas/:id', async (req, reply) => {
     const id = parseInt((req.params as { id: string }).id, 10);
     const v = req.body as Record<string, unknown>;
+    const dteRef = await dteDeVenta(tid(req), v.metadata);
+    if (dteRef) v.fecha = dteRef.fec_emi;
     await query(`
       UPDATE ventas SET
         kind=$3, fecha=$4, descripcion=$5,
