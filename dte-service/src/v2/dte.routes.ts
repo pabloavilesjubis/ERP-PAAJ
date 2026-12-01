@@ -202,7 +202,7 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
           pdf_path: null, json_path: null, ticket_path: null, anulacion: null, erp_synced_at: null,
           created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
         } as unknown as DteRecord;
-        await buildDteFiles({ rec, outDir: path.join(globalCfg.STORAGE_DIR, 'files') });
+        await buildDteFiles({ rec, outDir: path.join(globalCfg.STORAGE_DIR, 'files'), tenantId });
       } catch (pdfErr) {
         req.log.warn({ err: pdfErr }, 'no se pudo generar el PDF del DTE v2 (no crítico)');
       }

@@ -76,7 +76,7 @@ export function registerDocRoutes(app: FastifyInstance, cfg: Config): void {
         created_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       } as unknown as DteRecord;
-      await buildDteFiles({ rec, outDir: filesDir });
+      await buildDteFiles({ rec, outDir: filesDir, tenantId: (req as unknown as { tenantId?: number }).tenantId ?? null });
       req.log.info({ codGen, safeId }, 'PDF/JSON generado y guardado desde documentoJws');
     }
 

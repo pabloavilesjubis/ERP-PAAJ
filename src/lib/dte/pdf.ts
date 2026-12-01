@@ -9,12 +9,21 @@ import { findDepartamento, findMunicipio } from '@/lib/catalogos/mh';
  *
  * El DTE legalmente es el JSON firmado + sello. El PDF/ticket es sólo la
  * representación visual con QR de consulta pública del MH para verificación.
+ *
+ * El PDF carta sigue un único formato para todos los tipos (FCF 01, CCF 03,
+ * NC 05, ND 06, FEX 11, FSE 14): encabezado con el logo del emisor, bloque de
+ * identificación del DTE con QR, datos fiscales completos de emisor y receptor
+ * (o sujeto excluido), detalle con las columnas de ventas no sujetas / exentas /
+ * gravadas y el resumen con todas las líneas del JSON. El mismo diseño lo
+ * reproduce dte-service/src/beon/pdf.ts para el PDF que se adjunta por correo.
  */
 
 /* ───────────────────────── Tipos ───────────────────────── */
 
+export type PdfTipo = 'fcf' | 'ccf' | 'nc' | 'nd' | 'fex' | 'fse';
+
 export interface PdfData {
-  tipo: 'fcf' | 'ccf' | 'nc' | 'fse';
+  tipo: PdfTipo;
   codigoGeneracion: string;
   numeroControl: string;
   selloRecibido: string | null;
@@ -22,6 +31,10 @@ export interface PdfData {
   horaEmision?: string;
   ambiente: '00' | '01';                  // 00=test, 01=prod
   anulado: boolean;
+  /** Versión del JSON (identificacion.version). */
+  version?: number;
+  /** Fecha/hora de procesamiento del MH, si se conoce. */
+  fhProcesamiento?: string | null;
   emisor: {
     nombre: string;
     nombreComercial?: string | null;
@@ -34,6 +47,13 @@ export interface PdfData {
     correo: string;
     departamento?: string;
     municipio?: string;
+    tipoEstablecimiento?: string | null;
+    codEstable?: string | null;
+    codPuntoVenta?: string | null;
+    /** FEX: 1 bienes, 2 servicios, 3 ambos. */
+    tipoItemExpor?: number | null;
+    recintoFiscal?: string | null;
+    regimen?: string | null;
   };
   receptor: {
     nombre: string;
@@ -45,8 +65,12 @@ export interface PdfData {
     tipoDocumento?: string | null;
     direccion?: string | null;
     actividad?: string | null;
+    codActividad?: string | null;
     correo?: string | null;
     telefono?: string | null;
+    /** FEX: país del receptor y tipo de persona (1 natural, 2 jurídica). */
+    pais?: string | null;
+    tipoPersona?: number | null;
   } | null;
   items: Array<{
     descripcion: string;
@@ -56,6 +80,12 @@ export interface PdfData {
     /** Código de unidad de medida CAT-014 (59 = unidad). */
     uniMedida?: number;
     descuento?: number;
+    codigo?: string | null;
+    ventaNoSuj?: number;
+    ventaExenta?: number;
+    ventaGravada?: number;
+    /** FEX: otros montos no gravados de la línea. */
+    noGravado?: number;
   }>;
   totales: {
     subtotal: number;
@@ -65,6 +95,15 @@ export interface PdfData {
     retencionRenta?: number;
     /** IVA retenido 1% por el cliente (gran contribuyente). */
     retencionIva?: number;
+    ivaPercibido?: number;
+    totalNoSuj?: number;
+    totalExenta?: number;
+    totalGravada?: number;
+    subTotalVentas?: number;
+    montoTotalOperacion?: number;
+    totalNoGravado?: number;
+    flete?: number;
+    seguro?: number;
   };
   /** 1 contado, 2 crédito, 3 otro (CAT-016). */
   condicionOperacion?: number;
@@ -75,6 +114,12 @@ export interface PdfData {
   observaciones?: string | null;
   /** Número leído de letras del total — útil para la representación gráfica. */
   totalEnLetras?: string;
+  pagos?: Array<{ codigo: string; monto: number; referencia?: string | null; plazo?: string | null; periodo?: number | null }>;
+  /** FEX: Incoterms (código y descripción). */
+  incoterms?: string | null;
+  /** NC / ND: documentos que modifican. */
+  documentosRelacionados?: Array<{ tipo: string; numero: string; fecha: string }>;
+  extension?: { nombEntrega?: string | null; docuEntrega?: string | null; nombRecibe?: string | null; docuRecibe?: string | null } | null;
 }
 
 /**
@@ -86,37 +131,39 @@ export interface PdfOutputOpts {
   mode?: 'download' | 'print';
 }
 
-/* ───────────────────────── Paleta ───────────────────────── */
+/* ───────────────────────── Paleta (ticket) ───────────────────────── */
 
 const PALETTE = {
-  brand:       [31, 78, 121] as const,    // Teal oscuro principal
-  brandLight:  [232, 238, 243] as const,  // Fondo de sección
-  accent:      [91, 155, 213] as const,
-  bgLight:     [249, 251, 252] as const,
-  border:      [200, 210, 220] as const,
-  textDark:    [44, 62, 80] as const,
-  textMuted:   [120, 130, 140] as const,
+  brand:       [11, 35, 87] as const,
+  brandLight:  [234, 242, 253] as const,
+  accent:      [20, 102, 216] as const,
+  bgLight:     [245, 247, 251] as const,
+  border:      [214, 221, 234] as const,
+  textDark:    [22, 33, 58] as const,
+  textMuted:   [91, 103, 130] as const,
   success:     [40, 167, 69] as const,
-  danger:      [220, 53, 69] as const,
-  warning:     [240, 173, 78] as const,
+  danger:      [176, 42, 55] as const,
+  warning:     [180, 83, 9] as const,
   white:       [255, 255, 255] as const,
 };
 
-const TIPO_LABEL: Record<PdfData['tipo'], string> = {
-  fcf: 'Factura de Consumidor Final',
+const TIPO_LABEL: Record<PdfTipo, string> = {
+  fcf: 'Factura',
   ccf: 'Comprobante de Crédito Fiscal',
   nc:  'Nota de Crédito',
-  fse: 'Comprobante de Sujeto Excluido',
+  nd:  'Nota de Débito',
+  fex: 'Factura de Exportación',
+  fse: 'Factura de Sujeto Excluido',
 };
 
-const TIPO_VERSION: Record<PdfData['tipo'], string> = {
-  fcf: 'v1', ccf: 'v3', nc: 'v3', fse: 'v1',
-};
+const TIPO_CODIGO: Record<PdfTipo, string> = { fcf: '01', ccf: '03', nc: '05', nd: '06', fex: '11', fse: '14' };
+const TIPO_VERSION: Record<PdfTipo, number> = { fcf: 1, ccf: 3, nc: 3, nd: 3, fex: 1, fse: 1 };
+const TIPO_POR_CODIGO: Record<string, PdfTipo> = { '01': 'fcf', '03': 'ccf', '05': 'nc', '06': 'nd', '11': 'fex', '14': 'fse' };
 
 /* ───────────────────────── Extracción desde JWS ───────────────────────── */
 
 export function extractPdfData(args: {
-  tipo: 'fcf' | 'ccf' | 'nc' | 'fse';
+  tipo: PdfTipo;
   codigoGeneracion: string;
   numeroControl: string;
   selloRecibido: string | null;
@@ -143,93 +190,150 @@ export function extractPdfData(args: {
       } catch { /* fallback al shape mínimo */ }
     }
   }
+  return pdfDataFromDteJson(parsed, args);
+}
 
-  const emisor = (parsed?.emisor as Record<string, unknown> | undefined) ?? {};
-  const ident = (parsed?.identificacion as Record<string, unknown> | undefined) ?? {};
-  const receptorRaw = (parsed?.receptor as Record<string, unknown> | undefined)
-    ?? (parsed?.sujetoExcluido as Record<string, unknown> | undefined);
-  const cuerpo = (parsed?.cuerpoDocumento as Array<Record<string, unknown>>) ?? [];
-  const resumen = (parsed?.resumen as Record<string, unknown>) ?? {};
-  const direccionObj = (emisor.direccion as Record<string, unknown> | undefined) ?? {};
+/** Arma PdfData desde el JSON canónico del DTE (o desde el shape mínimo si no hay JSON). */
+export function pdfDataFromDteJson(parsed: Record<string, unknown> | null, args: Parameters<typeof extractPdfData>[0]): PdfData {
+  type Obj = Record<string, unknown>;
+  const ident = (parsed?.identificacion as Obj | undefined) ?? {};
+  // El tipo real sale del JSON firmado: así un FEX o FSE nunca se dibuja como CCF/FCF
+  const tipo: PdfTipo = TIPO_POR_CODIGO[String(ident.tipoDte ?? '')] ?? args.tipo;
+  const emisor = (parsed?.emisor as Obj | undefined) ?? {};
+  const receptorRaw = (parsed?.receptor as Obj | undefined) ?? (parsed?.sujetoExcluido as Obj | undefined);
+  const cuerpo = (parsed?.cuerpoDocumento as Obj[] | undefined) ?? [];
+  const resumen = (parsed?.resumen as Obj | undefined) ?? {};
+  const extension = (parsed?.extension as Obj | undefined) ?? null;
+  const direccionObj = (emisor.direccion as Obj | undefined) ?? {};
+  const str = (v: unknown) => (v === undefined || v === null || v === '' ? null : String(v));
+  const numOr = (v: unknown) => (v === undefined || v === null || v === '' ? undefined : Number(v));
 
-  const emisorData = {
+  const emisorData: PdfData['emisor'] = {
     nombre: String(emisor.nombre ?? 'Emisor'),
-    nombreComercial: emisor.nombreComercial as string | null | undefined,
+    nombreComercial: str(emisor.nombreComercial),
     nit: String(emisor.nit ?? ''),
     nrc: String(emisor.nrc ?? ''),
     actividad: String(emisor.descActividad ?? ''),
-    codActividad: emisor.codActividad as string | undefined,
+    codActividad: str(emisor.codActividad) ?? undefined,
     direccion: String(direccionObj.complemento ?? ''),
-    telefono: emisor.telefono as string | undefined,
+    telefono: str(emisor.telefono) ?? undefined,
     correo: String(emisor.correo ?? ''),
-    departamento: direccionObj.departamento as string | undefined,
-    municipio: direccionObj.municipio as string | undefined,
+    departamento: str(direccionObj.departamento) ?? undefined,
+    municipio: str(direccionObj.municipio) ?? undefined,
+    tipoEstablecimiento: str(emisor.tipoEstablecimiento),
+    codEstable: str(emisor.codEstableMH ?? emisor.codEstable),
+    codPuntoVenta: str(emisor.codPuntoVentaMH ?? emisor.codPuntoVenta),
+    tipoItemExpor: numOr(emisor.tipoItemExpor) ?? null,
+    recintoFiscal: str(emisor.recintoFiscal),
+    regimen: str(emisor.regimen),
   };
 
   let receptor: PdfData['receptor'] = null;
   if (receptorRaw) {
-    const dir = (receptorRaw.direccion as Record<string, unknown> | undefined);
+    const dir = receptorRaw.direccion as Obj | undefined;
+    const direccion = dir
+      ? [dir.complemento, findMunicipio(String(dir.departamento ?? ''), String(dir.municipio ?? ''))?.nombre,
+        findDepartamento(String(dir.departamento ?? ''))?.nombre].filter(Boolean).join(', ')
+      : [receptorRaw.complemento, receptorRaw.nombrePais].filter(Boolean).join(', ') || null;
     receptor = {
       nombre: String(receptorRaw.nombre ?? args.cliente),
-      nombreComercial: receptorRaw.nombreComercial as string | null | undefined,
-      nit: receptorRaw.nit as string | null | undefined,
-      nrc: receptorRaw.nrc as string | null | undefined,
-      dui: receptorRaw.numDocumento as string | null | undefined,
-      tipoDocumento: receptorRaw.tipoDocumento as string | null | undefined,
-      direccion: dir ? [dir.complemento, findMunicipio(String(dir.departamento ?? ''), String(dir.municipio ?? ''))?.nombre,
-        findDepartamento(String(dir.departamento ?? ''))?.nombre].filter(Boolean).join(', ') : null,
-      actividad: receptorRaw.descActividad as string | null | undefined,
-      correo: receptorRaw.correo as string | null | undefined,
-      telefono: receptorRaw.telefono as string | null | undefined,
+      nombreComercial: str(receptorRaw.nombreComercial),
+      nit: str(receptorRaw.nit),
+      nrc: str(receptorRaw.nrc),
+      dui: str(receptorRaw.numDocumento),
+      tipoDocumento: str(receptorRaw.tipoDocumento),
+      direccion,
+      actividad: str(receptorRaw.descActividad),
+      codActividad: str(receptorRaw.codActividad),
+      correo: str(receptorRaw.correo),
+      telefono: str(receptorRaw.telefono),
+      pais: str(receptorRaw.nombrePais),
+      tipoPersona: numOr(receptorRaw.tipoPersona) ?? null,
     };
   } else if (args.cliente && args.cliente !== 'Consumidor anónimo') {
     receptor = { nombre: args.cliente };
   }
 
-  const items = cuerpo.length > 0
-    ? cuerpo.map(it => ({
-      descripcion: String(it.descripcion ?? ''),
-      cantidad: Number(it.cantidad ?? 1),
-      precioUni: Number(it.precioUni ?? 0),
-      total: Number(it.ventaGravada ?? it.compra ?? 0) + Number(it.ventaExenta ?? 0) + Number(it.ventaNoSuj ?? 0),
-      uniMedida: it.uniMedida !== undefined ? Number(it.uniMedida) : undefined,
-      descuento: Number(it.montoDescu ?? 0) || undefined,
-    }))
-    : [{ descripcion: 'Sin detalle disponible', cantidad: 1, precioUni: args.total, total: args.total }];
+  const items: PdfData['items'] = cuerpo.length > 0
+    ? cuerpo.map(it => {
+      const gravada = Number(it.ventaGravada ?? it.compra ?? 0);
+      const exenta = Number(it.ventaExenta ?? 0);
+      const noSuj = Number(it.ventaNoSuj ?? 0);
+      return {
+        descripcion: String(it.descripcion ?? ''),
+        cantidad: Number(it.cantidad ?? 1),
+        precioUni: Number(it.precioUni ?? 0),
+        total: gravada + exenta + noSuj,
+        uniMedida: it.uniMedida !== undefined ? Number(it.uniMedida) : undefined,
+        descuento: Number(it.montoDescu ?? 0) || undefined,
+        codigo: str(it.codigo),
+        ventaNoSuj: noSuj,
+        ventaExenta: exenta,
+        ventaGravada: gravada,
+        noGravado: Number(it.noGravado ?? 0),
+      };
+    })
+    : [{ descripcion: 'Sin detalle disponible', cantidad: 1, precioUni: args.total, total: args.total, ventaGravada: args.total }];
 
   const ivaFromResumen = Number(resumen.totalIva ?? 0);
-  const tributos = (resumen.tributos as Array<Record<string, unknown>>) ?? [];
+  const tributos = (resumen.tributos as Obj[] | null | undefined) ?? [];
   const ivaFromTributos = tributos
     .filter(t => t.codigo === '20')
     .reduce((s, t) => s + Number(t.valor ?? 0), 0);
   const ivaCalc = ivaFromResumen || ivaFromTributos
-    || (args.tipo === 'fcf' ? +(args.total * 0.13 / 1.13).toFixed(2) : 0);
+    || (tipo === 'fcf' ? +(args.total * 0.13 / 1.13).toFixed(2) : 0);
+  const sinIvaSeparado = tipo === 'fcf' || tipo === 'fex' || tipo === 'fse';
+
+  const pagosRaw = (resumen.pagos as Obj[] | null | undefined) ?? [];
+  const relacionados = (parsed?.documentoRelacionado as Obj[] | null | undefined) ?? [];
 
   return {
-    tipo: args.tipo,
-    codigoGeneracion: args.codigoGeneracion,
-    numeroControl: args.numeroControl,
+    tipo,
+    codigoGeneracion: args.codigoGeneracion || String(ident.codigoGeneracion ?? ''),
+    numeroControl: args.numeroControl || String(ident.numeroControl ?? ''),
     selloRecibido: args.selloRecibido,
     fecha: args.fecha,
-    horaEmision: ident.horEmi as string | undefined,
+    horaEmision: str(ident.horEmi) ?? undefined,
     ambiente: args.ambiente ?? (String(ident.ambiente ?? '01') as '00' | '01'),
     anulado: args.anulado,
+    version: numOr(ident.version),
     emisor: emisorData,
     receptor,
     items,
     totales: {
-      subtotal: Number(resumen.subTotal ?? (args.total - ivaCalc)),
-      iva: ivaCalc,
+      subtotal: Number(resumen.subTotal ?? resumen.totalCompra ?? (sinIvaSeparado ? args.total : args.total - ivaCalc)),
+      iva: tipo === 'fex' || tipo === 'fse' ? 0 : ivaCalc,
       total: Number(resumen.totalPagar ?? resumen.montoTotalOperacion ?? args.total),
-      descuento: Number(resumen.totalDescu ?? 0) || undefined,
+      descuento: Number(resumen.totalDescu ?? resumen.descu ?? 0) || undefined,
       retencionRenta: Number(resumen.reteRenta ?? 0) || undefined,
       retencionIva: Number(resumen.ivaRete1 ?? 0) || undefined,
+      ivaPercibido: Number(resumen.ivaPerci1 ?? 0) || undefined,
+      totalNoSuj: numOr(resumen.totalNoSuj),
+      totalExenta: numOr(resumen.totalExenta),
+      totalGravada: numOr(resumen.totalGravada ?? resumen.totalCompra),
+      subTotalVentas: numOr(resumen.subTotalVentas ?? resumen.totalGravada ?? resumen.totalCompra),
+      montoTotalOperacion: numOr(resumen.montoTotalOperacion),
+      totalNoGravado: numOr(resumen.totalNoGravado),
+      flete: numOr(resumen.flete),
+      seguro: numOr(resumen.seguro),
     },
-    totalEnLetras: resumen.totalLetras as string | undefined,
+    totalEnLetras: str(resumen.totalLetras) ?? undefined,
     condicionOperacion: resumen.condicionOperacion !== undefined ? Number(resumen.condicionOperacion) : undefined,
     tipoModelo: ident.tipoModelo !== undefined ? Number(ident.tipoModelo) : undefined,
     tipoOperacion: ident.tipoOperacion !== undefined ? Number(ident.tipoOperacion) : undefined,
-    observaciones: (resumen.observaciones as string | null | undefined) ?? null,
+    observaciones: str(resumen.observaciones ?? extension?.observaciones),
+    pagos: pagosRaw.map(p => ({
+      codigo: String(p.codigo ?? ''), monto: Number(p.montoPago ?? 0), referencia: str(p.referencia),
+      plazo: str(p.plazo), periodo: numOr(p.periodo) ?? null,
+    })),
+    incoterms: [resumen.codIncoterms, resumen.descIncoterms].filter(Boolean).join(' · ') || null,
+    documentosRelacionados: relacionados.map(d => ({
+      tipo: String(d.tipoDocumento ?? ''), numero: String(d.numeroDocumento ?? ''), fecha: String(d.fechaEmision ?? ''),
+    })),
+    extension: extension ? {
+      nombEntrega: str(extension.nombEntrega), docuEntrega: str(extension.docuEntrega),
+      nombRecibe: str(extension.nombRecibe), docuRecibe: str(extension.docuRecibe),
+    } : null,
   };
 }
 
@@ -240,29 +344,75 @@ export async function downloadDtePdf(data: PdfData, opts?: PdfOutputOpts): Promi
   outputDoc(doc, `${data.tipo.toUpperCase()}_${data.numeroControl}.pdf`, opts);
 }
 
-/* Formato carta "corporativo": tipografía sobria, reglas finas en lugar de
- * cajas de color, números alineados y toda la identificación del DTE que exige
- * la representación gráfica (control, código, sello, modelo, transmisión, QR). */
-const INK = {
-  text:   [33, 37, 41] as const,
-  muted:  [108, 117, 125] as const,
-  faint:  [150, 157, 164] as const,
-  rule:   [206, 212, 218] as const,
-  hair:   [229, 232, 235] as const,
-  band:   [246, 247, 249] as const,
-  accent: [22, 43, 72] as const,      // azul marino, solo en el título y el total
-  danger: [176, 42, 55] as const,
-  warn:   [161, 98, 7] as const,
+type RGB = readonly [number, number, number];
+const C = {
+  navy:     [11, 35, 87] as RGB,
+  blue:     [20, 102, 216] as RGB,
+  blueSoft: [234, 242, 253] as RGB,
+  ink:      [22, 33, 58] as RGB,
+  muted:    [91, 103, 130] as RGB,
+  line:     [214, 221, 234] as RGB,
+  lineSoft: [233, 237, 245] as RGB,
+  bg:       [245, 247, 251] as RGB,
+  white:    [255, 255, 255] as RGB,
+  warn:     [180, 83, 9] as RGB,
+  warnBg:   [255, 246, 229] as RGB,
+  warnLine: [243, 199, 132] as RGB,
+  ok:       [15, 107, 62] as RGB,
+  okBg:     [232, 247, 239] as RGB,
+  okLine:   [154, 217, 182] as RGB,
+  danger:   [176, 42, 55] as RGB,
 };
 
-const UNIDADES: Record<number, string> = { 59: 'Unidad', 99: 'Otra', 1: 'Metro', 23: 'Litro', 36: 'Kilogramo', 34: 'Libra', 57: 'Ciento', 58: 'Docena' };
+/** CAT-014 (las de uso común). */
+const UNIDADES: Record<number, string> = {
+  1: 'Metro', 2: 'Yarda', 6: 'Milímetro', 9: 'Km²', 13: 'Metro²', 15: 'Vara²', 18: 'Metro³', 20: 'Barril', 22: 'Galón',
+  23: 'Litro', 24: 'Botella', 26: 'Mililitro', 30: 'Tonelada', 32: 'Quintal', 33: 'Arroba', 34: 'Kilogramo', 36: 'Libra',
+  37: 'Onza troy', 38: 'Onza', 39: 'Gramo', 40: 'Miligramo', 42: 'Megawatt', 43: 'Kilowatt', 44: 'Watt', 49: 'Gigawatt-hora',
+  50: 'Megawatt-hora', 51: 'Kilowatt-hora', 52: 'Watt-hora', 55: 'Millar', 56: 'Medio millar', 57: 'Ciento', 58: 'Docena',
+  59: 'Unidad', 99: 'Otra',
+};
 const CONDICION: Record<number, string> = { 1: 'Contado', 2: 'A crédito', 3: 'Otro' };
 const DOC_RECEPTOR: Record<string, string> = { '13': 'DUI', '36': 'NIT', '37': 'Otro documento', '03': 'Pasaporte', '02': 'Carné de residente' };
+const ESTABLECIMIENTO: Record<string, string> = { '01': 'Sucursal / agencia', '02': 'Casa matriz', '04': 'Bodega', '07': 'Predio y/o patio', '20': 'Otro' };
+const FORMA_PAGO: Record<string, string> = {
+  '01': 'Billetes y monedas', '02': 'Tarjeta débito', '03': 'Tarjeta crédito', '04': 'Cheque', '05': 'Transferencia / depósito bancario',
+  '08': 'Dinero electrónico', '09': 'Monedero electrónico', '11': 'Bitcoin', '12': 'Otras criptomonedas',
+  '13': 'Cuentas por pagar del receptor', '14': 'Giro bancario', '99': 'Otros',
+};
+const PLAZO: Record<string, string> = { '01': 'días', '02': 'meses', '03': 'años' };
+const ITEM_EXPOR: Record<number, string> = { 1: 'Bienes', 2: 'Servicios', 3: 'Bienes y servicios' };
+const TIPO_DOC_REL: Record<string, string> = { '01': 'Factura', '03': 'CCF', '05': 'Nota de crédito', '06': 'Nota de débito', '07': 'Comprobante de retención', '11': 'FEX', '14': 'FSE' };
 
 /** Logo del emisor para el PDF (lo fija BrandingProvider con el de Configuración). */
 let pdfLogo: string | null = null;
+let logoSeq = 0;
 export function setDtePdfLogo(dataUrl: string | null): void {
-  pdfLogo = dataUrl && /^data:image\/(png|jpe?g)/i.test(dataUrl) ? dataUrl : null;
+  const seq = ++logoSeq;
+  if (!dataUrl) { pdfLogo = null; return; }
+  if (/^data:image\/(png|jpe?g)/i.test(dataUrl)) { pdfLogo = dataUrl; return; }
+  pdfLogo = null;
+  // SVG / WebP / GIF: jsPDF no los dibuja; se rasterizan a PNG en el navegador
+  if (/^data:image\//i.test(dataUrl)) {
+    void rasterizeLogo(dataUrl).then(png => { if (seq === logoSeq) pdfLogo = png; });
+  }
+}
+
+async function rasterizeLogo(src: string): Promise<string | null> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') return null;
+  try {
+    const img = new Image();
+    img.decoding = 'async';
+    await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error('logo')); img.src = src; });
+    const w = img.naturalWidth || 600, h = img.naturalHeight || 200;
+    const scale = Math.min(4, 1200 / Math.max(w, h));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(w * scale); canvas.height = Math.round(h * scale);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png');
+  } catch { return null; }
 }
 
 const fmtNit = (v?: string | null) => {
@@ -278,269 +428,564 @@ const fmtNrc = (v?: string | null) => {
   const d = (v ?? '').replace(/\D/g, '');
   return d.length > 1 ? `${d.slice(0, -1)}-${d.slice(-1)}` : (v ?? '');
 };
+const fmtTel = (v?: string | null) => {
+  const d = (v ?? '').replace(/\D/g, '');
+  return d.length === 8 ? `${d.slice(0, 4)}-${d.slice(4)}` : (v ?? '');
+};
 const money = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const docReceptor = (r: NonNullable<PdfData['receptor']>): [string, string] => {
+  const label = r.tipoDocumento ? (DOC_RECEPTOR[r.tipoDocumento] ?? 'Documento') : (r.dui ? 'DUI' : 'Documento');
+  const value = r.tipoDocumento === '36' ? fmtNit(r.dui) : (!r.tipoDocumento || r.tipoDocumento === '13') ? fmtDui(r.dui) : (r.dui ?? '');
+  return [label, value];
+};
 
 /** Arma el PDF carta del DTE (sin descargarlo). */
 export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
   const doc = new jsPDF({ unit: 'mm', format: 'letter' });
   const W = doc.internal.pageSize.getWidth();
   const H = doc.internal.pageSize.getHeight();
-  const M = 16;
+  const M = 14;
   const CW = W - 2 * M;
-  const color = (c: readonly [number, number, number]) => doc.setTextColor(c[0], c[1], c[2]);
-  const draw = (c: readonly [number, number, number], w = 0.2) => { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(w); };
-  const fill = (c: readonly [number, number, number]) => doc.setFillColor(c[0], c[1], c[2]);
-  const font = (style: 'normal' | 'bold' | 'italic', size: number, family = 'helvetica') => { doc.setFont(family, style); doc.setFontSize(size); };
-  const label = (t: string, x: number, y: number, opts?: { align?: 'left' | 'right' }) => {
-    font('bold', 6); color(INK.muted);
-    doc.text(t.toUpperCase(), x, y, opts?.align === 'right' ? opts : { charSpace: 0.25 });
+  const color = (c: RGB) => doc.setTextColor(c[0], c[1], c[2]);
+  const draw = (c: RGB, w = 0.2) => { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(w); };
+  const fill = (c: RGB) => doc.setFillColor(c[0], c[1], c[2]);
+  const font = (style: 'normal' | 'bold', size: number, family = 'helvetica') => { doc.setFont(family, style); doc.setFontSize(size); };
+  const PT = 0.3528;                       // pt → mm
+  const label = (t: string, x: number, y: number, opts?: { align?: 'left' | 'right' | 'center'; c?: RGB; size?: number }) => {
+    font('bold', opts?.size ?? 5.8); color(opts?.c ?? C.muted);
+    // charSpace descuadra la alineación derecha/centrada de jsPDF: solo a la izquierda
+    const align = opts?.align ?? 'left';
+    doc.text(t.toUpperCase(), x, y, align === 'left' ? { charSpace: 0.2 } : { align });
   };
-  const esFse = data.tipo === 'fse';
+  const wrap = (t: string, w: number) => doc.splitTextToSize(t, w) as string[];
 
-  /* ── Encabezado: emisor a la izquierda, documento a la derecha ── */
+  const { tipo } = data;
+  const esFse = tipo === 'fse';
+  const esFex = tipo === 'fex';
+  const esFcf = tipo === 'fcf';
+  const ivaSeparado = tipo === 'ccf' || tipo === 'nc' || tipo === 'nd';
+
+  /* ── Barra superior ── */
+  const accentBar = () => {
+    fill(C.navy); doc.rect(0, 0, W * 0.7, 2, 'F');
+    fill(C.blue); doc.rect(W * 0.7, 0, W * 0.3, 2, 'F');
+  };
+  accentBar();
+
+  /* ── Encabezado: logo + emisor a la izquierda, recuadro del documento a la derecha ── */
   let y = M;
-  const leftW = CW * 0.56;
-  let lx = M;
+  const boxW = 68;
+  const leftW = CW - boxW - 8;
+  let ly = y;
   if (pdfLogo) {
     try {
       const props = doc.getImageProperties(pdfLogo);
-      const h = 14;
-      const w = Math.min(46, (props.width / props.height) * h);
-      doc.addImage(pdfLogo, M, y, w, (props.height / props.width) * w);
-      lx = M;
-      y += Math.min(h, (props.height / props.width) * w) + 3;
+      const maxH = 17, maxW = Math.min(80, leftW);
+      let h = maxH, w = (props.width / props.height) * h;
+      if (w > maxW) { w = maxW; h = (props.height / props.width) * w; }
+      doc.addImage(pdfLogo, M, ly, w, h);
+      ly += h + 3;
     } catch { /* logo ilegible: solo texto */ }
   }
   const comercial = data.emisor.nombreComercial?.trim();
-  font('bold', 12.5); color(INK.text);
-  const nombreLines = doc.splitTextToSize(comercial || data.emisor.nombre, leftW) as string[];
-  doc.text(nombreLines, lx, y + 4.5);
-  y += 4.5 + (nombreLines.length - 1) * 5;
-  if (comercial && comercial !== data.emisor.nombre) { font('normal', 8); color(INK.muted); doc.text(data.emisor.nombre, lx, y + 4); y += 4; }
-  font('normal', 7.6); color(INK.text);
-  const ubic = [findMunicipio(data.emisor.departamento ?? '', data.emisor.municipio ?? '')?.nombre, findDepartamento(data.emisor.departamento ?? '')?.nombre]
-    .filter(Boolean).join(', ');
-  const emisorLines = [
-    `NIT ${fmtNit(data.emisor.nit)}   ·   NRC ${fmtNrc(data.emisor.nrc)}`,
-    `${data.emisor.codActividad ? data.emisor.codActividad + ' · ' : ''}${data.emisor.actividad}`,
-    [data.emisor.direccion, ubic].filter(Boolean).join(', '),
-    [data.emisor.telefono && `Tel. ${data.emisor.telefono}`, data.emisor.correo].filter(Boolean).join('   ·   '),
-  ].filter(Boolean);
-  y += 5;
-  for (const l of emisorLines) {
-    const wrapped = doc.splitTextToSize(l, leftW) as string[];
-    doc.text(wrapped, lx, y);
-    y += 3.6 * wrapped.length;
-  }
+  font('bold', pdfLogo ? 10.5 : 14); color(C.navy);
+  const nombreLines = wrap(pdfLogo ? data.emisor.nombre : (comercial || data.emisor.nombre), leftW);
+  doc.text(nombreLines, M, ly + 3.6);
+  ly += 3.6 + (nombreLines.length - 1) * (pdfLogo ? 4.4 : 5.6);
+  if (!pdfLogo && comercial && comercial !== data.emisor.nombre) { font('normal', 8); color(C.muted); doc.text(data.emisor.nombre, M, ly + 4); ly += 4; }
+  font('normal', 7.4); color(C.muted);
+  doc.text(`NIT ${fmtNit(data.emisor.nit)}   ·   NRC ${fmtNrc(data.emisor.nrc)}`, M, ly + 4);
+  ly += 4;
 
-  // Bloque del documento (derecha)
-  const rx = W - M;
-  let ry = M + 4.5;
-  font('bold', 12); color(INK.accent);
-  for (const l of doc.splitTextToSize(TIPO_LABEL[data.tipo].toUpperCase(), CW * 0.42) as string[]) { doc.text(l, rx, ry, { align: 'right' }); ry += 5; }
-  font('normal', 7); color(INK.muted);
-  doc.text(`Documento Tributario Electrónico · ${data.tipo.toUpperCase()} ${TIPO_VERSION[data.tipo]}`, rx, ry, { align: 'right' });
-  ry += 5;
-  const badge = (txt: string, c: readonly [number, number, number]) => {
-    font('bold', 6.8);
-    const w = doc.getTextWidth(txt) + 5;
-    draw(c, 0.35); color(c);
-    doc.rect(rx - w, ry - 3.4, w, 5, 'S');
-    doc.text(txt, rx - w / 2, ry, { align: 'center' });
-    ry += 6.5;
+  // Recuadro del documento
+  const bx = W - M - boxW;
+  font('bold', 12.5);
+  const titleLines = wrap(TIPO_LABEL[tipo].toUpperCase(), boxW - 8);
+  const boxH = 7 + 4 + titleLines.length * 5 + 6;
+  fill(C.white); draw(C.navy, 0.4);
+  doc.roundedRect(bx, y, boxW, boxH, 2, 2, 'FD');
+  fill(C.navy);
+  doc.roundedRect(bx, y, boxW, 7, 2, 2, 'F');
+  doc.rect(bx, y + 4, boxW, 3, 'F');
+  label('Documento Tributario Electrónico', bx + boxW / 2, y + 4.6, { align: 'center', c: C.white, size: 6.2 });
+  font('bold', 12.5); color(C.navy);
+  let ty = y + 7 + 5.6;
+  for (const l of titleLines) { doc.text(l, bx + boxW / 2, ty, { align: 'center' }); ty += 5; }
+  font('normal', 6.8); color(C.muted);
+  doc.text(`Tipo DTE ${TIPO_CODIGO[tipo]}  ·  Versión JSON ${data.version ?? TIPO_VERSION[tipo]}`, bx + boxW / 2, ty + 0.6, { align: 'center' });
+  let ry = y + boxH + 2;
+  const badge = (txt: string, fg: RGB, bg: RGB, ln: RGB) => {
+    fill(bg); draw(ln, 0.3);
+    doc.roundedRect(bx, ry, boxW, 6, 1.4, 1.4, 'FD');
+    font('bold', 6); color(fg);
+    doc.text(txt, bx + boxW / 2, ry + 4, { align: 'center' });
+    ry += 7.5;
   };
-  if (data.anulado) badge('DOCUMENTO ANULADO', INK.danger);
-  if (data.ambiente === '00') badge('AMBIENTE DE PRUEBAS · SIN VALIDEZ TRIBUTARIA', INK.warn);
+  if (data.anulado) badge('DOCUMENTO ANULADO', C.danger, [253, 236, 238], [235, 160, 168]);
+  if (data.ambiente === '00') badge('AMBIENTE DE PRUEBAS · SIN VALIDEZ TRIBUTARIA', C.warn, C.warnBg, C.warnLine);
+  else badge('AMBIENTE DE PRODUCCIÓN', C.ok, C.okBg, C.okLine);
 
-  y = Math.max(y, ry) + 2;
-  draw(INK.accent, 0.6); doc.line(M, y, W - M, y);
-  y += 6;
+  y = Math.max(ly, ry) + 3;
 
   /* ── Identificación del DTE + QR ── */
-  const qrSize = 27;
-  const qrUrl = buildConsultaUrl(data);
-  const qr = await QRCode.toDataURL(qrUrl, { width: 320, margin: 0, errorCorrectionLevel: 'M' });
-  const gridW = CW - qrSize - 8;
-  const field = (lbl: string, value: string, x: number, yy: number, w: number, mono = false) => {
+  const qrSize = 25;
+  const qr = await QRCode.toDataURL(buildConsultaUrl(data), { width: 320, margin: 0, errorCorrectionLevel: 'M' });
+  const idPad = 4;
+  const gridW = CW - qrSize - idPad * 3;
+  const c1 = gridW * 0.36, c2 = gridW * 0.30;
+  const gx1 = M + idPad, gx2 = gx1 + c1, gx3 = gx2 + c2, c3 = gridW - c1 - c2;
+  const rowH = 8;
+  const idH = 4 * rowH + 4;
+  fill(C.bg); draw(C.line, 0.25);
+  doc.roundedRect(M, y, CW, idH, 2, 2, 'FD');
+  const idField = (lbl: string, value: string, x: number, yy: number, w: number, opts?: { mono?: boolean; strong?: boolean }) => {
     label(lbl, x, yy);
-    font('normal', mono ? 7.4 : 8, mono ? 'courier' : 'helvetica'); color(INK.text);
-    doc.text(doc.splitTextToSize(value || '—', w - 2) as string[], x, yy + 3.8);
+    font(opts?.strong ? 'bold' : 'normal', opts?.mono ? 7.6 : 7.8, opts?.mono ? 'courier' : 'helvetica');
+    color(opts?.strong ? C.navy : C.ink);
+    doc.text(wrap(value || '—', w - 2)[0] ?? '—', x, yy + 3.7);
   };
-  const c1 = 54, c2 = 62, c3 = gridW - c1 - c2;
-  const x2 = M + c1, x3 = M + c1 + c2;
-  field('Número de control', data.numeroControl, M, y, c1, true);
-  field('Código de generación', data.codigoGeneracion, x2, y, c2, true);
-  field('Fecha de emisión', `${displayDate(data.fecha)}${data.horaEmision ? ' · ' + data.horaEmision : ''}`, x3, y, c3);
-  field('Sello de recepción', data.selloRecibido ?? 'Pendiente', M, y + 10, c1 + c2, true);
-  field('Modelo de facturación', data.tipoModelo === 2 ? 'Diferido' : 'Previo', x3, y + 10, c3);
-  field('Tipo de transmisión', data.tipoOperacion === 2 ? 'Contingencia' : 'Normal', M, y + 20, c1);
-  field('Condición de la operación', CONDICION[data.condicionOperacion ?? 1] ?? 'Contado', x2, y + 20, c2);
-  field('Moneda', 'USD', x3, y + 20, c3);
-  doc.addImage(qr, 'PNG', W - M - qrSize, y - 2.5, qrSize, qrSize);
-  font('normal', 5.6); color(INK.faint);
-  doc.text('Verificar en el Ministerio de Hacienda', W - M - qrSize / 2, y + qrSize + 0.8, { align: 'center' });
-  y += 30;
+  const iy = y + 4.4;
+  const fechaHora = `${displayDate(data.fecha)}${data.horaEmision ? '   ' + data.horaEmision : ''}`;
+  idField('Código de generación', data.codigoGeneracion, gx1, iy, c1 + c2, { mono: true, strong: true });
+  idField('Fecha y hora de generación', fechaHora, gx3, iy, c3);
+  idField('Número de control', data.numeroControl, gx1, iy + rowH, c1 + c2, { mono: true });
+  idField('Moneda', 'USD · Dólar estadounidense', gx3, iy + rowH, c3);
+  idField('Sello de recepción', data.selloRecibido ?? 'Pendiente de transmisión', gx1, iy + rowH * 2, c1 + c2, { mono: true });
+  idField('Fecha de procesamiento MH', data.fhProcesamiento ?? '—', gx3, iy + rowH * 2, c3);
+  idField('Modelo de facturación', data.tipoModelo === 2 ? 'Diferido' : 'Previo', gx1, iy + rowH * 3, c1);
+  idField('Tipo de transmisión', data.tipoOperacion === 2 ? 'Contingencia' : 'Normal', gx2, iy + rowH * 3, c2);
+  idField('Condición de la operación', CONDICION[data.condicionOperacion ?? 1] ?? 'Contado', gx3, iy + rowH * 3, c3);
+  const qx = W - M - idPad - qrSize, qy = y + 2.6;
+  fill(C.white); draw(C.line, 0.25);
+  doc.roundedRect(qx - 1.2, qy - 1.2, qrSize + 2.4, qrSize + 2.4, 1, 1, 'FD');
+  doc.addImage(qr, 'PNG', qx, qy, qrSize, qrSize);
+  font('normal', 5.2); color(C.muted);
+  doc.text('Verifique en el Ministerio de Hacienda', qx + qrSize / 2, qy + qrSize + 4, { align: 'center' });
+  y += idH + 4;
 
-  /* ── Receptor / sujeto excluido ── */
-  draw(INK.rule); doc.line(M, y, W - M, y);
-  y += 5;
-  label(esFse ? 'Sujeto excluido (proveedor)' : data.tipo === 'fcf' ? 'Cliente' : 'Receptor', M, y);
-  y += 4.5;
-  if (data.receptor) {
-    const r = data.receptor;
-    font('bold', 9.5); color(INK.text);
-    doc.text(r.nombre, M, y);
-    if (r.nombreComercial && r.nombreComercial !== r.nombre) { font('normal', 7.6); color(INK.muted); doc.text(r.nombreComercial, M + doc.getTextWidth(r.nombre) * (9.5 / 7.6) + 3, y); }
-    y += 5;
-    const docLabel = r.tipoDocumento ? (DOC_RECEPTOR[r.tipoDocumento] ?? 'Documento') : (r.dui ? 'DUI' : 'Documento');
-    const docValue = r.tipoDocumento === '36' ? fmtNit(r.dui) : (!r.tipoDocumento || r.tipoDocumento === '13') ? fmtDui(r.dui) : (r.dui ?? '');
-    const cells: Array<[string, string]> = [
-      ...(r.nit ? [['NIT', fmtNit(r.nit)] as [string, string]] : []),
-      ...(r.nrc ? [['NRC', fmtNrc(r.nrc)] as [string, string]] : []),
-      ...(!r.nit && r.dui ? [[docLabel, docValue] as [string, string]] : []),
-      ...(r.actividad ? [['Actividad económica', r.actividad] as [string, string]] : []),
-      ...(r.direccion ? [['Dirección', r.direccion] as [string, string]] : []),
-      ...(r.correo ? [['Correo electrónico', r.correo] as [string, string]] : []),
-      ...(r.telefono ? [['Teléfono', r.telefono] as [string, string]] : []),
-    ];
-    // Grilla de 4 columnas; actividad y dirección ocupan dos
-    const colW = CW / 4;
-    let cx = 0;
-    let rowH = 0;
-    for (const [k, v] of cells) {
-      const span = k === 'Dirección' || k === 'Actividad económica' ? 2 : 1;
-      if (cx + span > 4) { y += rowH; cx = 0; rowH = 0; }
-      label(k, M + cx * colW, y);
-      font('normal', 7.8); color(INK.text);
-      const lines = doc.splitTextToSize(v, colW * span - 3) as string[];
-      doc.text(lines, M + cx * colW, y + 3.7);
-      rowH = Math.max(rowH, 5.5 + lines.length * 3.4);
-      cx += span;
-    }
-    y += rowH;
-  } else {
-    font('normal', 8.5); color(INK.muted);
-    doc.text('Consumidor final', M, y);
-    y += 6;
+  /* ── Emisor / Receptor (o sujeto excluido) ── */
+  type Fld = { k: string; v: string; full?: boolean; mono?: boolean };
+  const e = data.emisor;
+  const ubic = [findMunicipio(e.departamento ?? '', e.municipio ?? '')?.nombre, findDepartamento(e.departamento ?? '')?.nombre].filter(Boolean).join(', ');
+  const emisorFields: Fld[] = [
+    { k: 'NIT', v: fmtNit(e.nit), mono: true },
+    { k: 'NRC', v: fmtNrc(e.nrc), mono: true },
+    { k: 'Actividad económica', v: [e.codActividad, e.actividad].filter(Boolean).join(' · '), full: true },
+    { k: 'Nombre comercial', v: e.nombreComercial ?? '' },
+    { k: 'Teléfono', v: fmtTel(e.telefono) },
+    { k: 'Correo electrónico', v: e.correo, full: true },
+    { k: 'Dirección', v: [e.direccion, ubic].filter(Boolean).join(', '), full: true },
+  ];
+  if (!esFse) {
+    emisorFields.push(
+      { k: 'Establecimiento', v: [e.tipoEstablecimiento ? ESTABLECIMIENTO[e.tipoEstablecimiento] ?? e.tipoEstablecimiento : '', e.codEstable].filter(Boolean).join(' · ') },
+      { k: 'Punto de venta', v: e.codPuntoVenta ?? '', mono: true },
+    );
+  } else if (e.codEstable || e.codPuntoVenta) {
+    emisorFields.push({ k: 'Establecimiento', v: e.codEstable ?? '', mono: true }, { k: 'Punto de venta', v: e.codPuntoVenta ?? '', mono: true });
   }
-  y += 3;
+  if (esFex) {
+    emisorFields.push(
+      { k: 'Tipo de exportación', v: ITEM_EXPOR[e.tipoItemExpor ?? 0] ?? '' },
+      { k: 'Recinto fiscal / régimen', v: [e.recintoFiscal, e.regimen].filter(Boolean).join(' · ') || 'No aplica' },
+    );
+  }
+
+  const r = data.receptor;
+  let receptorFields: Fld[];
+  let receptorNombre: string;
+  if (!r) {
+    receptorNombre = 'CONSUMIDOR FINAL';
+    receptorFields = [{ k: 'Documento', v: 'No requerido' }, { k: 'Correo electrónico', v: '' }];
+  } else {
+    receptorNombre = r.nombre;
+    const [docLabel, docValue] = docReceptor(r);
+    const actividad = [r.codActividad, r.actividad].filter(Boolean).join(' · ');
+    if (ivaSeparado) {
+      receptorFields = [
+        { k: 'NIT', v: fmtNit(r.nit ?? r.dui), mono: true },
+        { k: 'NRC', v: fmtNrc(r.nrc), mono: true },
+        { k: 'Actividad económica', v: actividad, full: true },
+        { k: 'Nombre comercial', v: r.nombreComercial ?? '' },
+        { k: 'Teléfono', v: fmtTel(r.telefono) },
+        { k: 'Correo electrónico', v: r.correo ?? '', full: true },
+        { k: 'Dirección', v: r.direccion ?? '', full: true },
+      ];
+    } else if (esFex) {
+      receptorFields = [
+        { k: docLabel, v: docValue, mono: true },
+        { k: 'Tipo de persona', v: r.tipoPersona === 2 ? 'Jurídica' : r.tipoPersona === 1 ? 'Natural' : '' },
+        { k: 'País', v: r.pais ?? '' },
+        { k: 'Nombre comercial', v: r.nombreComercial ?? '' },
+        { k: 'Actividad económica', v: actividad, full: true },
+        { k: 'Teléfono', v: r.telefono ?? '' },
+        { k: 'Correo electrónico', v: r.correo ?? '' },
+        { k: 'Dirección', v: r.direccion ?? '', full: true },
+      ];
+    } else {
+      // FCF y sujeto excluido: identificación por documento
+      receptorFields = [
+        { k: 'Tipo de documento', v: r.dui || r.nit ? docLabel : '' },
+        { k: 'N.º de documento', v: r.dui ? docValue : fmtNit(r.nit), mono: true },
+        ...(esFse ? [] : [{ k: 'NRC', v: r.nrc ? fmtNrc(r.nrc) : 'No aplica', mono: !!r.nrc }]),
+        { k: 'Actividad económica', v: actividad || (esFse ? '' : 'No aplica'), full: esFse },
+        { k: 'Correo electrónico', v: r.correo ?? '' },
+        { k: 'Teléfono', v: fmtTel(r.telefono) },
+        { k: 'Dirección', v: r.direccion ?? '', full: true },
+      ];
+    }
+  }
+
+  const cardGap = 4;
+  const cardW = (CW - cardGap) / 2;
+  const cardPad = 3.5;
+  const innerW = cardW - cardPad * 2;
+  const colW = (innerW - 4) / 2;
+  const layoutFields = (fields: Fld[]) => {
+    const placed: Array<Fld & { x: number; dy: number; lines: string[] }> = [];
+    let col = 0, dy = 0, rowMax = 0;
+    for (const f of fields) {
+      const w = f.full ? innerW : colW;
+      if (f.full || col === 2) { if (col > 0) { dy += rowMax; col = 0; rowMax = 0; } }
+      font('normal', 7.5, f.mono ? 'courier' : 'helvetica');
+      const lines = wrap(f.v || '—', w - 1);
+      placed.push({ ...f, x: col === 0 ? 0 : colW + 4, dy, lines });
+      const h = 3.2 + lines.length * 3.2 + 1.2;
+      rowMax = Math.max(rowMax, h);
+      if (f.full) { dy += rowMax; rowMax = 0; col = 0; } else col++;
+    }
+    return { placed, height: dy + rowMax };
+  };
+  font('bold', 9.2);
+  const nameH = (n: string) => wrap(n, innerW).length * 4 + 1.5;
+  const eLay = layoutFields(emisorFields);
+  const rLay = layoutFields(receptorFields);
+  const cardH = 6 + 3.5 + Math.max(nameH(e.nombre) + eLay.height, nameH(receptorNombre) + rLay.height) + 1.5;
+
+  const card = (x: number, titulo: string, sub: string, headBg: RGB, nombre: string, lay: ReturnType<typeof layoutFields>) => {
+    fill(C.white); draw(C.line, 0.25);
+    doc.roundedRect(x, y, cardW, cardH, 2, 2, 'FD');
+    fill(headBg);
+    doc.roundedRect(x, y, cardW, 6, 2, 2, 'F');
+    doc.rect(x, y + 3, cardW, 3, 'F');
+    label(titulo, x + cardPad, y + 4.1, { c: C.white, size: 6.3 });
+    label(sub, x + cardW - cardPad, y + 4.1, { c: C.white, size: 6.3, align: 'right' });
+    let cy = y + 6 + 4.4;
+    font('bold', 9.2); color(C.navy);
+    const nl = wrap(nombre, innerW);
+    doc.text(nl, x + cardPad, cy);
+    cy += nl.length * 4 - 4 + 1.5 + 2.6;
+    for (const f of lay.placed) {
+      const fx = x + cardPad + f.x, fy = cy + f.dy;
+      label(f.k, fx, fy);
+      font('normal', 7.5, f.mono ? 'courier' : 'helvetica'); color(C.ink);
+      doc.text(f.lines, fx, fy + 3.3);
+    }
+  };
+  const recTitulo = esFse ? 'Sujeto excluido' : 'Receptor';
+  const recSub = esFse ? 'Proveedor' : esFex ? 'Cliente del exterior' : esFcf ? 'Consumidor final' : 'Contribuyente';
+  card(M, 'Emisor', esFse ? 'Adquirente' : 'Contribuyente', C.navy, e.nombre, eLay);
+  card(M + cardW + cardGap, recTitulo, recSub, C.blue, receptorNombre, rLay);
+  y += cardH + 4;
+
+  /* ── Documentos relacionados (NC / ND) ── */
+  if (data.documentosRelacionados && data.documentosRelacionados.length > 0) {
+    label('Documentos relacionados', M, y + 2);
+    font('normal', 7.5); color(C.ink);
+    const txt = data.documentosRelacionados
+      .map(d => `${TIPO_DOC_REL[d.tipo] ?? d.tipo} ${d.numero}${d.fecha ? ' · ' + displayDate(d.fecha) : ''}`).join('     ');
+    const lines = wrap(txt, CW);
+    doc.text(lines, M, y + 5.6);
+    y += 5.6 + lines.length * 3.3 + 2;
+  }
 
   /* ── Detalle ── */
-  const cols = { n: M + 2, cant: M + 16, uni: M + 30, desc: M + 50, precio: W - M - 34, total: W - M - 2 };
-  const descW = cols.precio - cols.desc - 22;
+  type Col = { key: string; label: string; w: number; align: 'left' | 'right' | 'center' };
+  const fixed: Col[] = [
+    { key: 'n', label: 'N.º', w: 8, align: 'center' },
+    { key: 'cant', label: 'Cant.', w: 12, align: 'right' },
+    { key: 'uni', label: 'Unidad', w: 15, align: 'left' },
+    { key: 'desc', label: 'Descripción', w: 0, align: 'left' },
+    { key: 'precio', label: esFcf ? 'Precio unit. (IVA incl.)' : 'Precio unitario', w: 21, align: 'right' },
+    { key: 'descu', label: 'Descuento', w: 17, align: 'right' },
+  ];
+  const amountCols: Col[] = esFse
+    ? [{ key: 'gravada', label: 'Compra', w: 26, align: 'right' }]
+    : esFex
+      ? [{ key: 'nograv', label: 'Otros no gravados', w: 21, align: 'right' }, { key: 'gravada', label: 'Ventas gravadas', w: 23, align: 'right' }]
+      : [
+        { key: 'nosuj', label: 'Ventas no sujetas', w: 18, align: 'right' },
+        { key: 'exenta', label: 'Ventas exentas', w: 18, align: 'right' },
+        { key: 'gravada', label: 'Ventas gravadas', w: 22, align: 'right' },
+      ];
+  const cols = [...fixed, ...amountCols];
+  cols.find(c => c.key === 'desc')!.w = CW - cols.reduce((s, c) => s + c.w, 0);
+  const colX: Record<string, number> = {};
+  { let cx = M; for (const c of cols) { colX[c.key] = cx; cx += c.w; } }
+  const cellX = (c: Col) => c.align === 'right' ? colX[c.key] + c.w - 1.6 : c.align === 'center' ? colX[c.key] + c.w / 2 : colX[c.key] + 1.6;
+  const descW = cols.find(c => c.key === 'desc')!.w - 3.2;
+
   const drawHead = () => {
-    fill(INK.band); draw(INK.rule);
-    doc.rect(M, y, CW, 7, 'F');
-    doc.line(M, y, W - M, y); doc.line(M, y + 7, W - M, y + 7);
-    const hy = y + 4.6;
-    label('N.º', cols.n, hy); label('Cant.', cols.cant + 9, hy, { align: 'right' }); label('Unidad', cols.uni, hy); label('Descripción', cols.desc, hy);
-    label('Precio unitario', cols.precio, hy, { align: 'right' });
-    label(data.tipo === 'ccf' || data.tipo === 'nc' ? 'Ventas gravadas' : esFse ? 'Compra' : 'Total', cols.total, hy, { align: 'right' });
-    y += 7;
+    const hh = 8.4;
+    fill(C.navy);
+    doc.roundedRect(M, y, CW, hh, 1.6, 1.6, 'F');
+    doc.rect(M, y + hh - 2, CW, 2, 'F');
+    for (const c of cols) {
+      font('bold', 5.6);
+      const lines = wrap(c.label.toUpperCase(), c.w - 2.4);
+      const startY = y + hh - 2.2 - (lines.length - 1) * 2.3;
+      lines.forEach((l, i) => { color(C.white); doc.text(l, cellX(c), startY + i * 2.3, { align: c.align }); });
+    }
+    y += hh;
   };
-  const FOOTER_TOP = H - 24;
+  const FOOTER_TOP = H - 17;
   const continuation = () => {
-    font('bold', 8.5); color(INK.accent);
-    doc.text(TIPO_LABEL[data.tipo].toUpperCase(), M, y + 3);
-    font('normal', 7.5); color(INK.muted);
+    accentBar();
+    font('bold', 8.5); color(C.navy);
+    doc.text(TIPO_LABEL[tipo].toUpperCase(), M, y + 3);
+    font('normal', 7.5); color(C.muted);
     doc.text(`${data.numeroControl}   ·   continuación`, W - M, y + 3, { align: 'right' });
     y += 7;
   };
   drawHead();
-  font('normal', 8); color(INK.text);
+  const lineH = 7.6 * 1.15 * PT;
   data.items.forEach((it, i) => {
-    font('normal', 8);
-    const lines = doc.splitTextToSize(it.descripcion, descW) as string[];
-    const lineH = 8 * 1.15 * 0.3528;   // pt → mm
-    const rowH = 6.4 + (lines.length - 1) * lineH;
-    if (y + rowH > FOOTER_TOP - 6) { doc.addPage(); y = M; continuation(); drawHead(); }
-    font('normal', 8); color(INK.text);
-    const ty = y + 4.3;
-    doc.text(String(i + 1), cols.n, ty);
-    doc.text(formatQty(it.cantidad), cols.cant + 9, ty, { align: 'right' });
-    color(INK.muted); doc.text(UNIDADES[it.uniMedida ?? 59] ?? String(it.uniMedida), cols.uni, ty); color(INK.text);
-    doc.text(lines, cols.desc, ty);
-    doc.text(money(it.precioUni), cols.precio, ty, { align: 'right' });
-    font('bold', 8); doc.text(money(it.total), cols.total, ty, { align: 'right' });
-    y += rowH;
-    draw(INK.hair); doc.line(M, y, W - M, y);
+    font('normal', 7.6);
+    const desc = it.codigo ? `${it.codigo} · ${it.descripcion}` : it.descripcion;
+    const lines = wrap(desc, descW);
+    const rh = 5.6 + (lines.length - 1) * lineH;
+    if (y + rh > FOOTER_TOP - 8) { doc.addPage(); y = M; continuation(); drawHead(); }
+    if (i % 2 === 1) { fill([250, 251, 253]); doc.rect(M, y, CW, rh, 'F'); }
+    const ty2 = y + 3.8;
+    const val: Record<string, string> = {
+      n: String(i + 1),
+      cant: formatQty(it.cantidad),
+      uni: UNIDADES[it.uniMedida ?? 59] ?? String(it.uniMedida),
+      precio: money(it.precioUni),
+      descu: money(it.descuento ?? 0),
+      nosuj: money(it.ventaNoSuj ?? 0),
+      exenta: money(it.ventaExenta ?? 0),
+      nograv: money(it.noGravado ?? 0),
+      gravada: money(it.ventaGravada ?? it.total),
+    };
+    for (const c of cols) {
+      if (c.key === 'desc') { font('normal', 7.6); color(C.ink); doc.text(lines, cellX(c), ty2); continue; }
+      font(c.key === 'gravada' ? 'bold' : 'normal', 7.6); color(c.key === 'uni' ? C.muted : C.ink);
+      doc.text(val[c.key], cellX(c), ty2, { align: c.align });
+    }
+    y += rh;
+    draw(C.lineSoft, 0.2); doc.line(M, y, W - M, y);
   });
-  draw(INK.rule); doc.line(M, y, W - M, y);
-  y += 5;
-
-  /* ── Totales (derecha) y valor en letras (izquierda) ── */
+  // Fila de sumas
+  const sum = (f: (it: PdfData['items'][number]) => number) => data.items.reduce((s, it) => s + f(it), 0);
   const t = data.totales;
-  const rows: Array<[string, number, boolean?]> = [];
-  if (data.tipo === 'fcf') {
-    rows.push(['Sumas', t.subtotal + t.iva]);
-    rows.push(['IVA incluido (13%)', t.iva, true]);
-  } else if (data.tipo === 'ccf' || data.tipo === 'nc') {
-    rows.push(['Sumas', t.subtotal], ['IVA 13%', t.iva]);
+  const sumas: Record<string, number> = {
+    descu: sum(it => it.descuento ?? 0),
+    nosuj: t.totalNoSuj ?? sum(it => it.ventaNoSuj ?? 0),
+    exenta: t.totalExenta ?? sum(it => it.ventaExenta ?? 0),
+    nograv: t.totalNoGravado ?? sum(it => it.noGravado ?? 0),
+    gravada: t.totalGravada ?? sum(it => it.ventaGravada ?? it.total),
+  };
+  if (y + 7 > FOOTER_TOP - 4) { doc.addPage(); y = M; continuation(); }
+  fill(C.bg); doc.rect(M, y, CW, 6.4, 'F');
+  draw(C.navy, 0.45); doc.line(M, y, W - M, y);
+  font('bold', 7.6); color(C.ink);
+  doc.text('SUMAS', M + 1.6, y + 4.3);
+  for (const c of cols) if (c.key in sumas) doc.text(money(sumas[c.key]), cellX(c), y + 4.3, { align: c.align });
+  y += 6.4 + 4;
+
+  /* ── Resumen ── */
+  type Row = { k: string; v: number; kind?: 'sec' | 'minus' | 'plus' };
+  const descTotal = t.descuento ?? sumas.descu;
+  const subTotalVentas = t.subTotalVentas ?? (sumas.nosuj + sumas.exenta + sumas.gravada);
+  const rows: Row[] = [];
+  if (esFse) {
+    rows.push({ k: 'Total de compras', v: subTotalVentas, kind: 'sec' });
+    rows.push({ k: 'Descuentos', v: descTotal, kind: 'minus' });
+    rows.push({ k: 'Sub-total', v: t.subtotal, kind: 'sec' });
+    rows.push({ k: 'IVA retenido 1%', v: t.retencionIva ?? 0, kind: 'minus' });
+    rows.push({ k: 'Retención de renta', v: t.retencionRenta ?? 0, kind: 'minus' });
+  } else if (esFex) {
+    rows.push({ k: 'Ventas gravadas (tasa 0 %)', v: sumas.gravada, kind: 'sec' });
+    rows.push({ k: 'Descuentos', v: descTotal, kind: 'minus' });
+    rows.push({ k: 'Flete', v: t.flete ?? 0, kind: 'plus' });
+    rows.push({ k: 'Seguro', v: t.seguro ?? 0, kind: 'plus' });
+    rows.push({ k: 'Monto total de la operación', v: t.montoTotalOperacion ?? t.subtotal, kind: 'sec' });
+    rows.push({ k: 'Otros montos no gravados', v: t.totalNoGravado ?? 0, kind: 'plus' });
   } else {
-    rows.push(['Total de compras', t.subtotal]);
-  }
-  if (t.descuento) rows.push(['Descuentos', -t.descuento]);
-  if (t.retencionIva) rows.push(['IVA retenido (1%)', -t.retencionIva]);
-  if (t.retencionRenta) rows.push(['Renta retenida', -t.retencionRenta]);
-
-  const blockH = rows.length * 5.2 + 12;
-  if (y + blockH > FOOTER_TOP - 4) { doc.addPage(); y = M; continuation(); }
-  const tw = 78, tx = W - M - tw;
-  let ty = y;
-  for (const [k, v, informativo] of rows) {
-    font('normal', 8); color(informativo ? INK.muted : INK.text);
-    doc.text(k, tx, ty + 3.5);
-    doc.text(v < 0 ? `(${money(-v)})` : money(v), W - M - 2, ty + 3.5, { align: 'right' });
-    ty += 5.2;
-  }
-  draw(INK.accent, 0.5); doc.line(tx, ty + 0.5, W - M, ty + 0.5);
-  font('bold', 9); color(INK.accent);
-  doc.text('TOTAL A PAGAR', tx, ty + 6.2);
-  font('bold', 12);
-  doc.text(money(t.total), W - M - 2, ty + 6.4, { align: 'right' });
-  ty += 9;
-  draw(INK.accent, 0.5); doc.line(tx, ty, W - M, ty);
-
-  // Izquierda: valor en letras, observaciones
-  const lw = CW - tw - 10;
-  let ly = y;
-  if (data.totalEnLetras) {
-    label('Valor en letras', M, ly + 2);
-    font('normal', 8); color(INK.text);
-    const ll = doc.splitTextToSize(data.totalEnLetras, lw) as string[];
-    doc.text(ll, M, ly + 6);
-    ly += 7 + ll.length * 3.6;
-  }
-  if (data.observaciones) {
-    label('Observaciones', M, ly + 2);
-    font('normal', 7.8); color(INK.text);
-    doc.text(doc.splitTextToSize(data.observaciones, lw) as string[], M, ly + 6);
+    rows.push({ k: 'Sumatoria de ventas', v: subTotalVentas, kind: 'sec' });
+    rows.push({ k: 'Descuentos', v: descTotal, kind: 'minus' });
+    rows.push({ k: 'Sub-total', v: t.subtotal, kind: 'sec' });
+    if (ivaSeparado) rows.push({ k: 'IVA 13 %', v: t.iva, kind: 'plus' });
+    rows.push({ k: 'Monto total de la operación', v: t.montoTotalOperacion ?? (ivaSeparado ? t.subtotal + t.iva : t.subtotal), kind: 'sec' });
+    if (ivaSeparado) rows.push({ k: 'IVA percibido 1 %', v: t.ivaPercibido ?? 0, kind: 'plus' });
+    rows.push({ k: 'IVA retenido 1 %', v: t.retencionIva ?? 0, kind: 'minus' });
+    rows.push({ k: 'Retención de renta', v: t.retencionRenta ?? 0, kind: 'minus' });
+    rows.push({ k: 'Otros montos no afectos', v: t.totalNoGravado ?? 0, kind: 'plus' });
   }
 
-  /* ── Marca de agua de anulación ── */
-  if (data.anulado) {
+  const tw = 74, tx = W - M - tw;
+  const rH = 5;
+  const noteH = esFcf ? 7 : 0;
+  const totH = rows.length * rH + 9.5 + noteH;
+
+  // Columna izquierda: letras, condición/pagos/observaciones, firmas
+  const lw = CW - tw - 5;
+  const pagosTxt = (data.pagos ?? []).filter(p => p.codigo).map(p =>
+    `${FORMA_PAGO[p.codigo] ?? p.codigo}: ${money(p.monto)}${p.referencia ? ` · Ref. ${p.referencia}` : ''}${p.plazo && p.periodo ? ` · ${p.periodo} ${PLAZO[p.plazo] ?? ''}` : ''}`,
+  ).join('\n') || '—';
+  font('bold', 8);
+  const letras = data.totalEnLetras || numeroALetras(t.total);
+  const letrasLines = wrap(letras, lw - 7);
+  font('normal', 7.5);
+  const halfW = (lw - 7 - 4) / 2;
+  const pagoLines = wrap(pagosTxt, halfW);
+  const obsLines = wrap(data.observaciones || 'Sin observaciones', lw - 7);
+  const incoLines = esFex ? wrap(data.incoterms || 'No aplica', halfW) : [];
+  const box1H = 4 + 3 + letrasLines.length * 3.5 + 2;
+  const condRowH = 3.3 + Math.max(1, pagoLines.length) * 3.25;
+  const box2H = 3.4 + condRowH + (esFex ? 2 + 3.3 + incoLines.length * 3.25 : 0) + 2 + 3.3 + obsLines.length * 3.25 + 2.6;
+  // El bloque de firmas (extensión) es opcional en el JSON: si no cabe en la hoja se omite antes de paginar
+  const fits = (h: number) => y + Math.max(totH, h) <= FOOTER_TOP - 2;
+  const baseLeftH = box1H + 2.5 + box2H;
+  const conFirmas = fits(baseLeftH + 2.5 + 15.5) || !fits(baseLeftH) || !!(data.extension?.nombRecibe || data.extension?.nombEntrega);
+  const box3H = conFirmas ? 15.5 : 0;
+  const leftH = baseLeftH + (box3H ? 2.5 + box3H : 0);
+  if (!fits(leftH)) { doc.addPage(); y = M; continuation(); }
+
+  let by = y;
+  const boxL = (h: number) => { fill(C.white); draw(C.line, 0.25); doc.roundedRect(M, by, lw, h, 2, 2, 'FD'); };
+  boxL(box1H);
+  label('Valor en letras', M + 3.5, by + 4);
+  font('bold', 8); color(C.navy);
+  doc.text(letrasLines, M + 3.5, by + 7.6);
+  by += box1H + 2.5;
+  boxL(box2H);
+  let iy2 = by + 3.8;
+  label('Condición de la operación', M + 3.5, iy2);
+  label('Forma(s) de pago', M + 3.5 + halfW + 4, iy2);
+  font('normal', 7.5); color(C.ink);
+  doc.text(CONDICION[data.condicionOperacion ?? 1] ?? 'Contado', M + 3.5, iy2 + 3.3);
+  doc.text(pagoLines, M + 3.5 + halfW + 4, iy2 + 3.3);
+  iy2 += condRowH + 2;
+  if (esFex) {
+    label('Incoterms', M + 3.5, iy2);
+    font('normal', 7.5); color(C.ink);
+    doc.text(incoLines, M + 3.5, iy2 + 3.3);
+    iy2 += 3.3 + incoLines.length * 3.25 + 2;
+  }
+  label('Observaciones', M + 3.5, iy2);
+  font('normal', 7.5); color(C.ink);
+  doc.text(obsLines, M + 3.5, iy2 + 3.3);
+  by += box2H + 2.5;
+  if (box3H) {
+  boxL(box3H);
+  label('Extensión — entrega y recepción', M + 3.5, by + 4);
+  const sw = (lw - 7 - 6) / 2;
+  const ext = data.extension ?? {};
+  const firma = (x: number, nombre: string, rol: string, docu?: string | null) => {
+    draw(C.ink, 0.25); doc.line(x, by + 9.4, x + sw, by + 9.4);
+    font('bold', 6.8); color(C.ink);
+    if (nombre) doc.text(wrap(nombre, sw)[0], x, by + 12);
+    font('normal', 6.2); color(C.muted);
+    doc.text(`${rol}${docu ? ` · Doc. ${docu}` : ''}`, x, by + 14.3);
+  };
+  firma(M + 3.5, ext.nombEntrega ?? '', 'Responsable por parte del emisor', ext.docuEntrega);
+  firma(M + 3.5 + sw + 6, ext.nombRecibe ?? '', esFse ? 'Sujeto excluido' : 'Recibido por', ext.docuRecibe);
+  }
+
+  // Columna derecha: totales
+  fill(C.white); draw(C.line, 0.25);
+  doc.roundedRect(tx, y, tw, totH, 2, 2, 'FD');
+  let ty3 = y;
+  rows.forEach((row, i) => {
+    if (row.kind === 'sec') {
+      fill(C.bg);
+      if (i === 0) { doc.roundedRect(tx + 0.15, ty3 + 0.15, tw - 0.3, rH, 1.8, 1.8, 'F'); doc.rect(tx + 0.15, ty3 + 2, tw - 0.3, rH - 1.85, 'F'); }
+      else doc.rect(tx + 0.15, ty3, tw - 0.3, rH, 'F');
+    }
+    font(row.kind === 'sec' ? 'bold' : 'normal', 7.5); color(row.kind === 'sec' ? C.ink : C.muted);
+    doc.text(row.k, tx + 3.5, ty3 + 3.4);
+    const sign = row.kind === 'minus' ? '(-) ' : row.kind === 'plus' && i > 0 ? '(+) ' : '';
+    color(C.ink);
+    doc.text(`${sign}${money(row.v)}`, W - M - 3.5, ty3 + 3.4, { align: 'right' });
+    ty3 += rH;
+    draw(C.lineSoft, 0.2); doc.line(tx, ty3, W - M, ty3);
+  });
+  fill(C.navy);
+  const gH = 9.5;
+  if (noteH) doc.rect(tx, ty3, tw, gH, 'F');
+  else { doc.roundedRect(tx, ty3, tw, gH, 2, 2, 'F'); doc.rect(tx, ty3, tw, 2, 'F'); }
+  font('bold', 8); color(C.white);
+  doc.text('TOTAL A PAGAR', tx + 3.5, ty3 + 6.1, { charSpace: 0.2 });
+  font('bold', 12.5);
+  doc.text(money(t.total), W - M - 3.5, ty3 + 6.6, { align: 'right' });
+  ty3 += gH;
+  if (noteH) {
+    fill(C.blueSoft);
+    doc.roundedRect(tx, ty3, tw, noteH, 2, 2, 'F'); doc.rect(tx, ty3, tw, 2, 'F');
+    font('normal', 6.3); color(C.muted);
+    doc.text(`Precios con IVA incluido. IVA 13 % contenido en`, tx + 3.5, ty3 + 3);
+    doc.text(`las ventas gravadas: ${money(t.iva)}`, tx + 3.5, ty3 + 5.6);
+  }
+  y = Math.max(by + box3H, y + totH) + 4;
+  void y;
+
+  /* ── Marcas de agua ── */
+  const watermark = (txt: string, c: RGB, op: number, size: number) => {
     for (let p = 1; p <= doc.getNumberOfPages(); p++) {
       doc.setPage(p);
       doc.saveGraphicsState();
-      doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: 0.1 }) as never);
-      font('bold', 84); color(INK.danger);
-      doc.text('ANULADO', W / 2, H / 2 + 20, { align: 'center', angle: 32 });
+      doc.setGState(new (doc as unknown as { GState: new (o: { opacity: number }) => unknown }).GState({ opacity: op }) as never);
+      font('bold', size); color(c);
+      doc.text(txt, W / 2, H / 2 + 20, { align: 'center', angle: 32 });
       doc.restoreGraphicsState();
     }
-  }
+  };
+  if (data.anulado) watermark('ANULADO', C.danger, 0.1, 84);
+  else if (data.ambiente === '00') watermark('SIN VALIDEZ TRIBUTARIA', C.warn, 0.06, 44);
 
   /* ── Pie en todas las páginas ── */
   const pages = doc.getNumberOfPages();
   for (let p = 1; p <= pages; p++) {
     doc.setPage(p);
-    draw(INK.rule); doc.line(M, H - 18, W - M, H - 18);
-    font('normal', 6.6); color(INK.muted);
-    doc.text('Representación gráfica de un Documento Tributario Electrónico. Verifique su validez escaneando el código QR', M, H - 13.5);
-    doc.text(`o en admin.factura.gob.sv/consultaPublica con el código de generación ${data.codigoGeneracion}.`, M, H - 10.5);
-    doc.text(`Página ${p} de ${pages}`, W - M, H - 13.5, { align: 'right' });
-    doc.text(data.numeroControl, W - M, H - 10.5, { align: 'right' });
+    draw(C.line, 0.25); doc.line(M, H - 15, W - M, H - 15);
+    font('normal', 6.2); color(C.muted);
+    doc.text(`Representación gráfica de un Documento Tributario Electrónico (${TIPO_LABEL[tipo]}) emitido conforme a la normativa del Ministerio de Hacienda`, M, H - 11.4);
+    doc.text(`de El Salvador. Verifique su validez escaneando el código QR o en admin.factura.gob.sv/consultaPublica con el código de generación.`, M, H - 8.6);
+    doc.text(`Página ${p} de ${pages}`, W - M, H - 11.4, { align: 'right' });
+    font('normal', 6.2, 'courier');
+    doc.text(data.numeroControl, W - M, H - 8.6, { align: 'right' });
   }
   return doc;
+}
+
+/** Total en letras (fallback cuando el JSON no trae resumen.totalLetras). */
+export function numeroALetras(monto: number): string {
+  const U = ['', 'UNO', 'DOS', 'TRES', 'CUATRO', 'CINCO', 'SEIS', 'SIETE', 'OCHO', 'NUEVE', 'DIEZ', 'ONCE', 'DOCE', 'TRECE', 'CATORCE', 'QUINCE',
+    'DIECISÉIS', 'DIECISIETE', 'DIECIOCHO', 'DIECINUEVE', 'VEINTE', 'VEINTIUNO', 'VEINTIDÓS', 'VEINTITRÉS', 'VEINTICUATRO',
+    'VEINTICINCO', 'VEINTISÉIS', 'VEINTISIETE', 'VEINTIOCHO', 'VEINTINUEVE'];
+  const D = ['', '', '', 'TREINTA', 'CUARENTA', 'CINCUENTA', 'SESENTA', 'SETENTA', 'OCHENTA', 'NOVENTA'];
+  const CEN = ['', 'CIENTO', 'DOSCIENTOS', 'TRESCIENTOS', 'CUATROCIENTOS', 'QUINIENTOS', 'SEISCIENTOS', 'SETECIENTOS', 'OCHOCIENTOS', 'NOVECIENTOS'];
+  const cien = (n: number): string => {
+    if (n === 100) return 'CIEN';
+    const c = Math.floor(n / 100), r = n % 100;
+    let s = CEN[c];
+    if (r) s += (s ? ' ' : '') + (r < 30 ? U[r] : D[Math.floor(r / 10)] + (r % 10 ? ' Y ' + U[r % 10] : ''));
+    return s;
+  };
+  const ent = (n: number): string => {
+    if (n === 0) return 'CERO';
+    const mill = Math.floor(n / 1e6), mil = Math.floor((n % 1e6) / 1000), res = n % 1000;
+    let s = '';
+    if (mill) s += mill === 1 ? 'UN MILLÓN' : cien(mill).replace(/UNO$/, 'UN') + ' MILLONES';
+    if (mil) s += (s ? ' ' : '') + (mil === 1 ? 'MIL' : cien(mil).replace(/UNO$/, 'UN') + ' MIL');
+    if (res) s += (s ? ' ' : '') + cien(res);
+    return s;
+  };
+  const total = Math.round(monto * 100) / 100;
+  const e = Math.floor(total), c = Math.round((total - e) * 100);
+  return `${ent(e)} ${String(c).padStart(2, '0')}/100 DÓLARES`;
 }
 
 /* ───────────────────────── Ticket 80mm (térmico) ───────────────────────── */
