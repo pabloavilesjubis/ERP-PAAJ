@@ -65,8 +65,20 @@ export async function buildDteFiles(args: PdfBuildArgs): Promise<{ pdfPath: stri
   return { pdfPath, jsonPath, ticketPath };
 }
 
+/**
+ * Fecha de emisión del DTE como YYYY-MM-DD. La firmada en el documento manda; la
+ * columna fec_emi puede llegar de Postgres como Date (y su texto no sirve en el QR).
+ */
+export function fechaEmision(rec: DteRecord): string {
+  const firmada = (rec.dte_json as { identificacion?: { fecEmi?: string } } | null)?.identificacion?.fecEmi;
+  if (firmada && /^\d{4}-\d{2}-\d{2}$/.test(firmada)) return firmada;
+  const f = rec.fec_emi as unknown;
+  if (f instanceof Date) return `${f.getFullYear()}-${String(f.getMonth() + 1).padStart(2, '0')}-${String(f.getDate()).padStart(2, '0')}`;
+  return String(f ?? '').slice(0, 10);
+}
+
 export function buildQrUrl(rec: DteRecord): string {
-  return `https://admin.factura.gob.sv/consultaPublica?ambiente=${rec.ambiente}&codGen=${rec.codigo_generacion}&fechaEmi=${rec.fec_emi}`;
+  return `https://admin.factura.gob.sv/consultaPublica?ambiente=${rec.ambiente}&codGen=${rec.codigo_generacion}&fechaEmi=${fechaEmision(rec)}`;
 }
 
 const TIPO_DTE_LABEL: Record<string, string> = {
@@ -112,7 +124,7 @@ async function renderTicket80(target: string, rec: DteRecord, qrDataUrl: string)
   doc.text(`No. Control: ${rec.numero_control}`);
   doc.text(`Cód. Gen: ${rec.codigo_generacion}`);
   doc.text(`Sello: ${(rec.sello_recibido ?? '').slice(0, 20)}...`);
-  doc.text(`${rec.fec_emi} ${rec.hor_emi}`);
+  doc.text(`${fechaEmision(rec)} ${rec.hor_emi}`);
   doc.moveDown(0.3);
 
   doc.text('-'.repeat(40));

@@ -1,3 +1,4 @@
+import { fechaEmision } from './pdf.js';
 import { createWriteStream } from 'node:fs';
 import PDFDocument from 'pdfkit';
 import type { DteRecord } from './storage.js';
@@ -214,7 +215,7 @@ export async function renderCarta(target: string, rec: DteRecord, qrDataUrl: str
     text(wrap(value || '—', w - 2, f, size)[0] ?? '—', x, yy + 3.7, { f: o?.strong && o.mono ? 'mono' : f, size, c: o?.strong ? C.navy : C.ink });
   };
   const iy = y + 4.4;
-  const fh = `${displayDate(String(rec.fec_emi).slice(0, 10))}${rec.hor_emi ? '   ' + rec.hor_emi : ''}`;
+  const fh = `${displayDate(fechaEmision(rec))}${rec.hor_emi ? '   ' + rec.hor_emi : ''}`;
   const tipoModelo = N(ident.tipoModelo) || 1, tipoOperacion = N(ident.tipoOperacion) || 1;
   const condicion = N(resumen.condicionOperacion) || 1;
   idField('Código de generación', rec.codigo_generacion, gx1, iy, c1 + c2, { mono: true, strong: true });

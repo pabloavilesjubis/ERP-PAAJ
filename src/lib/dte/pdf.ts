@@ -292,7 +292,8 @@ export function pdfDataFromDteJson(parsed: Record<string, unknown> | null, args:
     codigoGeneracion: args.codigoGeneracion || String(ident.codigoGeneracion ?? ''),
     numeroControl: args.numeroControl || String(ident.numeroControl ?? ''),
     selloRecibido: args.selloRecibido,
-    fecha: args.fecha,
+    // La fecha firmada en el DTE manda (es la que valida el QR del MH); la de la venta es respaldo
+    fecha: (typeof ident.fecEmi === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ident.fecEmi)) ? ident.fecEmi : args.fecha,
     horaEmision: str(ident.horEmi) ?? undefined,
     ambiente: args.ambiente ?? (String(ident.ambiente ?? '01') as '00' | '01'),
     anulado: args.anulado,
