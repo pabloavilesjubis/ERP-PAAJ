@@ -76,6 +76,15 @@ export async function upsertEmisor(tenantId: number, e: EmisorData, db: Db = { q
        certPathFor(e.mh_nit)]);
     return 'created';
   }
+  // Al pasar de pruebas a producción, los correlativos empiezan de cero (lo de
+  // pruebas no cuenta ante el MH), salvo que ya haya DTE emitidos en producción.
+  const prev = await db.query('SELECT mh_env FROM tenant_emisor WHERE tenant_id = $1', [tenantId]);
+  if ((prev.rows[0] as { mh_env?: string } | undefined)?.mh_env === 'sandbox' && e.mh_env === 'production') {
+    const prod = await db.query("SELECT 1 FROM dtes WHERE tenant_id = $1 AND ambiente = '01' LIMIT 1", [tenantId]);
+    if (!prod.rows.length) {
+      await db.query(`UPDATE tenant_correlativos SET ultimo_consumido = 0, reservados = '{}', updated_at = NOW() WHERE tenant_id = $1`, [tenantId]);
+    }
+  }
   await db.query(`
     UPDATE tenant_emisor SET ${EMISOR_COLS.map((k, i) => `${k} = $${i + 2}`).join(', ')},
            mh_password_enc = COALESCE($${EMISOR_COLS.length + 2}, mh_password_enc),
