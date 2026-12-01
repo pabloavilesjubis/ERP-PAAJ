@@ -21,6 +21,7 @@ import { describeDuplicate, findDuplicate } from '@/lib/utils/duplicates';
 import { deleteCompraPdf, openCompraPdf, uploadCompraPdf } from '@/lib/supabase/storage';
 import { useDataStore } from '@/stores/data.store';
 import { CompraArchivos } from './CompraArchivos';
+import { FseInvalidar, compraEsFseEmitida } from '@/features/facturacion/DteVentaAcciones';
 import { usePeriodStore } from '@/stores/period.store';
 import type {
   ClaseDocumento, Compra, CompraMetadata, ReporteGenerado,
@@ -252,11 +253,13 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
   const interesesPeriodo = delPeriodo.filter(esFinanciero).reduce((s, r) => s + interesesDe(r), 0);
   const financierosAnio = data.compras.filter(r => esFinanciero(r) && (r.fecha ?? '').startsWith(String(year)) && !r.metadata?.anulado);
   const interesesAnio = financierosAnio.reduce((s, r) => s + interesesDe(r), 0);
-  const totalMonto = rows.reduce((s, r) => s + num(r.monto), 0);
-  const totalIva = rows.reduce((s, r) => s + num(r.ivaCredito), 0);
+  // Las invalidadas ante el MH se listan pero no suman
+  const vig = rows.filter(r => !r.metadata?.anulado);
+  const totalMonto = vig.reduce((s, r) => s + num(r.monto), 0);
+  const totalIva = vig.reduce((s, r) => s + num(r.ivaCredito), 0);
   const totalFinanciero = rows.filter(r => r.metadata?.categoria === 'gasto_financiero' && !r.metadata?.anulado).reduce((s, r) => s + num(r.monto), 0);
-  const totalRetenido = rows.reduce((s, r) => s + num(r.metadata?.retencionRenta ?? 0), 0);
-  const countConRetencion = rows.filter(r => num(r.metadata?.retencionRenta ?? 0) > 0).length;
+  const totalRetenido = vig.reduce((s, r) => s + num(r.metadata?.retencionRenta ?? 0), 0);
+  const countConRetencion = vig.filter(r => num(r.metadata?.retencionRenta ?? 0) > 0).length;
 
   function resetModalState() {
     setPdfFile(null);
@@ -673,7 +676,10 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
                         <CompraArchivos compra={r} />
                         <div style={{ display: 'flex', gap: 'var(--s-1)' }}>
                           <button className="btn-icon" onClick={() => openEdit(r)} aria-label="Editar"><Icon name="edit" size={14}/></button>
-                          <button className="btn-icon" style={{ color: 'var(--danger-text)' }} onClick={() => del(r.id)} aria-label="Eliminar"><Icon name="trash" size={14}/></button>
+                          {/* Una FSE emitida no se borra: se invalida ante el MH */}
+                          {compraEsFseEmitida(r)
+                            ? <FseInvalidar compra={r} />
+                            : <button className="btn-icon" style={{ color: 'var(--danger-text)' }} onClick={() => del(r.id)} aria-label="Eliminar"><Icon name="trash" size={14}/></button>}
                         </div>
                       </div>
                     </td>

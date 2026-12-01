@@ -6,7 +6,7 @@ import { num } from '@/lib/utils/format';
 import { useDataStore } from '@/stores/data.store';
 import { downloadJsonFile, dteJsonDocument } from '@/lib/dte/jws';
 import { downloadDtePdf, downloadDteTicket, extractPdfData } from '@/lib/dte/pdf';
-import type { VentaConsumidor, VentaContribuyente } from '@/types/domain';
+import type { Compra, VentaConsumidor, VentaContribuyente } from '@/types/domain';
 import { enviarDtePorCorreo } from '@/lib/dte/email';
 import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
 import { AnularModal, type DteEmitido } from './DtesEmitidosTab';
@@ -118,5 +118,52 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
         />
       )}
     </div>
+  );
+}
+
+/** ¿La compra es una FSE (sujeto excluido) que emitimos nosotros ante el MH? */
+export function compraEsFseEmitida(c: Compra): boolean {
+  const m = c.metadata;
+  return m?.tipoDocumento === '14' && !!m?.documentoJws && !!(m?.selloRecibido || m?.numeroDocumento);
+}
+
+/**
+ * «Invalidar…» de una factura de sujeto excluido (FSE, tipo 14) desde Compras, donde
+ * queda registrada. La invalidación queda en la compra, que deja de sumar.
+ */
+export function FseInvalidar({ compra }: { compra: Compra }) {
+  const patch = useDataStore(s => s.patch);
+  const [anulando, setAnulando] = useState(false);
+  const m = (compra.metadata ?? {}) as Record<string, string | undefined> & { anulado?: boolean };
+  if (m.anulado) {
+    return (
+      <span title={[m.motivoAnulacion, m.fechaAnulacion ? `el ${m.fechaAnulacion.slice(0, 10)}` : '', m.codigoEventoAnulacion ? `evento ${m.codigoEventoAnulacion}` : ''].filter(Boolean).join(' · ')}>
+        <Badge tone="warning">Invalidada</Badge>
+      </span>
+    );
+  }
+  const dte: DteEmitido = {
+    ventaId: compra.id, origenColeccion: 'compras', tipo: 'fse', fecha: compra.fecha, cliente: compra.proveedor,
+    total: num(compra.monto), codigoGeneracion: m.numeroDocumento ?? '', numeroControl: m.numeroControl ?? '',
+    selloRecibido: m.selloRecibido ?? null, anulado: false, documentoJws: m.documentoJws, montoIva: 0, nit: m.nit, dui: m.dui,
+  };
+  return (
+    <>
+      <button className="btn btn-danger btn-sm" onClick={() => setAnulando(true)} title="Invalidar la factura de sujeto excluido ante el Ministerio de Hacienda">Invalidar…</button>
+      {anulando && (
+        <AnularModal
+          dte={dte}
+          onClose={() => setAnulando(false)}
+          onAnulado={async (r) => {
+            const meta = {
+              anulado: true, codigoEventoAnulacion: r.codigoGeneracionEvento, selloEventoAnulacion: r.selloEvento ?? undefined,
+              fechaAnulacion: new Date().toISOString(), motivoAnulacion: r.motivo,
+            };
+            await patch(prev => ({ ...prev, compras: prev.compras.map(c => c.id === compra.id ? { ...c, metadata: { ...c.metadata, ...meta } } : c) }));
+            setAnulando(false);
+          }}
+        />
+      )}
+    </>
   );
 }

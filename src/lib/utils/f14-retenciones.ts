@@ -89,6 +89,7 @@ export function buildF14Retenciones(opts: F14BuildOptions): F14BuildResult {
   // Solo las compras del período con retención > 0.
   const candidates = compras
     .filter(c => inPeriod(c.fecha, month, year))
+    .filter(c => !c.metadata?.anulado)   // invalidadas ante el MH: no se declaran
     .filter(c => num(c.metadata?.retencionRenta ?? 0) > 0)
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 

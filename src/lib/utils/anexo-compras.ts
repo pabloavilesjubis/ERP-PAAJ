@@ -70,6 +70,7 @@ export function buildAnexoCompras(opts: AnexoComprasOptions): AnexoComprasResult
 
   const eligibles = compras
     .filter(c => inPeriod(c.fecha, month, year))
+    .filter(c => !c.metadata?.anulado)   // invalidadas ante el MH: no se declaran
     .sort((a, b) => b.fecha.localeCompare(a.fecha));
 
   // Filtra solo las que tienen metadata fiscal mínima (clase, tipo, número doc).
