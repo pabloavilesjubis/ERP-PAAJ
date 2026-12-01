@@ -7,6 +7,8 @@ import { useDataStore } from '@/stores/data.store';
 import { downloadJsonFile, dteJsonDocument } from '@/lib/dte/jws';
 import { downloadDtePdf, downloadDteTicket, extractPdfData } from '@/lib/dte/pdf';
 import type { VentaConsumidor, VentaContribuyente } from '@/types/domain';
+import { api } from '@/lib/api/client';
+import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
 import { AnularModal, type DteEmitido } from './DtesEmitidosTab';
 
 /** ¿La venta tiene un DTE emitido? Entonces no se borra nunca: se invalida ante el MH. */
@@ -53,6 +55,7 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
   const patch = useDataStore(s => s.patch);
   const [anulando, setAnulando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [aviso, setAviso] = useState<string | null>(null);
   if (!ventaTieneDte(venta)) return <RowActions onEdit={onEdit} onDelete={onDelete} />;
 
   const dte = aDte(coleccion, venta);
@@ -72,12 +75,23 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
       nota: 'El documento firmado no está guardado en el sistema; consúltalo en el MH con el código de generación',
     });
 
+  // Reenvío por correo (empresas que emiten con su propia cuenta; usa la configuración de Mi empresa)
+  const correo = async () => {
+    const m = venta.metadata as { correo?: string; receptorCorreo?: string } | undefined;
+    const to = window.prompt?.('¿A qué correo enviar el DTE? (vacío = el del cliente en el documento)', m?.correo ?? m?.receptorCorreo ?? '');
+    if (to === null || to === undefined) return;
+    setAviso(null);
+    const r = await api.post<{ to: string[] }>(`/v2/dte/${encodeURIComponent(dte.codigoGeneracion)}/email`, { to: to.trim() || null });
+    setAviso(`Enviado a ${r.to.join(', ')}`);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4 }}>
       <div style={{ display: 'flex', gap: 4, alignItems: 'center', flexWrap: 'nowrap', justifyContent: 'flex-end' }}>
         <button className="btn-icon" onClick={run(() => downloadDtePdf(pdfData()))} aria-label="PDF" title="PDF del DTE"><Icon name="download" size={14} /></button>
         <button className="btn btn-secondary btn-sm" onClick={run(() => downloadDteTicket(pdfData()))} title="Ticket 80 mm">Ticket</button>
         <button className="btn btn-secondary btn-sm" onClick={run(json)} title="JSON del DTE">JSON</button>
+        {usesTenantDteApi() && <button className="btn btn-secondary btn-sm" onClick={run(correo)} title="Enviar el PDF y el JSON por correo">Correo</button>}
         <button className="btn-icon" onClick={onEdit} aria-label="Editar"><Icon name="edit" size={14} /></button>
         {dte.anulado
           ? <span title={[m.motivoAnulacion, m.fechaAnulacion ? `el ${m.fechaAnulacion.slice(0, 10)}` : '', m.codigoEventoAnulacion ? `evento ${m.codigoEventoAnulacion}` : ''].filter(Boolean).join(' · ')}>
@@ -86,6 +100,7 @@ export function DteVentaAcciones({ coleccion, venta, onEdit, onDelete }: {
           : <button className="btn btn-danger btn-sm" onClick={() => setAnulando(true)} title="Invalidar ante el Ministerio de Hacienda">Invalidar…</button>}
       </div>
       {error && <span style={{ color: 'var(--danger-text)', fontSize: 'var(--text-xs)' }}>{error}</span>}
+      {aviso && <span style={{ color: 'var(--success-text)', fontSize: 'var(--text-xs)' }}>{aviso}</span>}
       {anulando && (
         <AnularModal
           dte={dte}

@@ -7,6 +7,7 @@ import { DteError, ValidationError } from '../errors.js';
 import { testCredentials } from '../mh/auth.js';
 import * as correlativos from '../tenants/correlativo.repo.js';
 import { certExists, EMISOR_COLS, EmisorInput, saveCert, upsertEmisor } from '../tenants/emisor.service.js';
+import { getMailSettings, saveMailSettings, sendTestMail } from '../mail/tenant-mail.js';
 import { authedPlugin, ctx, parse } from './http.js';
 
 /**
@@ -19,6 +20,8 @@ import { authedPlugin, ctx, parse } from './http.js';
  *   PUT  /v2/company/emisor           datos fiscales (claves vacías = conservar)
  *   POST /v2/company/cert             certificado .crt del MH (para el NIT de la empresa)
  *   POST /v2/company/test-mh          prueba las credenciales contra el MH
+ *   PUT  /v2/company/mail             cuenta de Gmail con que se envían los DTE (contraseña vacía = conservar)
+ *   POST /v2/company/mail/test        envía un correo de prueba a la misma cuenta
  *   POST /v2/company/correlativos     último número emitido por tipo de DTE
  *   POST /v2/company/import-server-config  copia los datos con que emite la empresa
  *                                     de las rutas originales (PAAJ: config del servidor)
@@ -73,10 +76,12 @@ export async function registerCompanyRoutes(app: FastifyInstance): Promise<void>
       const emisor = e.rows[0] ?? null;
       const corr = await correlativos.listAll(tenantId);
       const cert = await certExists(emisor?.mh_nit);
+      const mail = await getMailSettings(tenantId);
       return {
         tenant: t.rows[0],
         emisor,
         cert: { present: cert },
+        mail,
         server_config: !!serverConfig(tenantId),
         correlativos: corr.map(c => ({ tipo_dte: c.tipo_dte, seeded: c.seeded, ultimo_consumido: c.ultimo_consumido })),
         checklist: {
@@ -105,6 +110,29 @@ export async function registerCompanyRoutes(app: FastifyInstance): Promise<void>
       await audit(c.tenantId, c.userId, 'COMPANY_EMISOR_UPDATED',
         { nit: e.mh_nit, env: e.mh_env, result, passwords_changed: !!(e.mh_password || e.firmador_password) });
       return { success: true, result };
+    });
+
+    r.put('/v2/company/mail', { preHandler: requirePerm('company:manage') }, async (req) => {
+      const c = ctx(req);
+      const b = parse(z.object({
+        smtp_user: z.string().trim().email('Escribe el correo de Gmail completo'),
+        app_password: z.string().nullable().optional(),
+        from_name: z.string().nullable().optional(),
+        reply_to: z.string().trim().email('Correo de respuesta inválido').nullable().optional().or(z.literal('')),
+        cc: z.string().nullable().optional(),
+        auto_send: z.boolean().default(true),
+      }), req.body);
+      await saveMailSettings(c.tenantId, { ...b, reply_to: b.reply_to || null });
+      await audit(c.tenantId, c.userId, 'COMPANY_MAIL_UPDATED', { smtp_user: b.smtp_user, password_changed: !!b.app_password, auto_send: b.auto_send });
+      return { success: true };
+    });
+
+    r.post('/v2/company/mail/test', { preHandler: requirePerm('company:manage') }, async (req) => {
+      const c = ctx(req);
+      const t = await query<{ nombre_legal: string }>('SELECT nombre_legal FROM tenants WHERE id = $1', [c.tenantId]);
+      const result = await sendTestMail(c.tenantId, t.rows[0]?.nombre_legal ?? '');
+      await audit(c.tenantId, c.userId, 'COMPANY_MAIL_TESTED', result);
+      return { success: true, ...result };
     });
 
     r.post('/v2/company/cert', { preHandler: requirePerm('company:manage'), bodyLimit: 512 * 1024 }, async (req) => {

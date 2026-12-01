@@ -16,6 +16,7 @@ interface Company {
   tenant: { id: number; slug: string; nombre_legal: string; nombre_comercial: string | null; status: string };
   emisor: (Emisor & { has_mh_password: boolean; has_firmador_password: boolean; updated_at: string }) | null;
   cert: { present: boolean };
+  mail: MailSettings | null;
   /** La empresa emite con la configuración del servidor (PAAJ) y puede copiarla aquí. */
   server_config?: boolean;
   correlativos: Array<{ tipo_dte: string; seeded: boolean; ultimo_consumido: number }>;
@@ -24,9 +25,13 @@ interface Company {
 
 type Tab = 'general' | 'fiscal' | 'facturacion';
 
+interface MailSettings {
+  smtp_user: string; from_name: string | null; reply_to: string | null; cc: string | null; auto_send: boolean; verified_at: string | null;
+}
+
 const TIPOS = [
   { tipo: '01', label: 'Factura consumidor final (01)' }, { tipo: '03', label: 'Comprobante de crédito fiscal (03)' },
-  { tipo: '05', label: 'Nota de crédito (05)' }, { tipo: '14', label: 'Factura de sujeto excluido (14)' },
+  { tipo: '05', label: 'Nota de crédito (05)' }, { tipo: '11', label: 'Factura de exportación (11)' }, { tipo: '14', label: 'Factura de sujeto excluido (14)' },
 ] as const;
 
 const useCompany = () => useQuery({ queryKey: ['company'], queryFn: () => api.get<Company>('/v2/company') });
@@ -165,7 +170,98 @@ function FiscalTab({ c }: { c: Company }) {
           ? <span style={{ color: 'var(--success-text)' }}>✓ El MH aceptó el NIT y la clave API</span>
           : <span style={{ color: 'var(--danger-text)' }}>{test.data.error}</span>)}
       </div>
+      <div style={{ display: 'grid', gap: 'var(--s-5)', maxWidth: 820, marginTop: 'var(--s-5)' }}>
+        <CertCard c={c} />
+        <MailCard c={c} />
+      </div>
     </>
+  );
+}
+
+/** Certificado .crt del MH: se puede reemplazar en cualquier momento (p. ej. al pasar a producción). */
+function CertCard({ c }: { c: Company }) {
+  const { can } = usePermissions();
+  const qc = useQueryClient();
+  const cert = useMutation({
+    mutationFn: async (file: File) => api.post('/v2/company/cert', { cert_base64: await fileToBase64(file) }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['company'] }),
+  });
+  return (
+    <div className="tax-card">
+      <div className="tax-card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>Certificado de firma electrónica</span>
+        {c.cert.present ? <Badge tone="success">Cargado</Badge> : <Badge tone="warning">Pendiente</Badge>}
+      </div>
+      <p className="muted" style={{ fontSize: 'var(--text-sm)', marginTop: 0 }}>
+        Es el archivo <code>.crt</code> que descargas del portal del MH para tu NIT. Con él se firma cada DTE. Al pasar a producción
+        sube el certificado de producción y cambia el ambiente arriba a «Producción».
+      </p>
+      <ErrorBanner error={cert.error} />
+      {cert.isSuccess && <div className="banner banner-success">Certificado guardado: los próximos DTE se firman con él.</div>}
+      {!c.emisor ? <div className="banner banner-info">Guarda primero los datos fiscales: el certificado se asocia al NIT.</div> : can('company:manage') && (
+        <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
+          {cert.isPending ? 'Subiendo…' : c.cert.present ? 'Reemplazar certificado (.crt)' : 'Subir certificado .crt'}
+          <input type="file" accept=".crt" hidden onChange={ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) cert.mutate(f); }} />
+        </label>
+      )}
+    </div>
+  );
+}
+
+/** Cuenta de Gmail con que se envían los DTE a los clientes. */
+function MailCard({ c }: { c: Company }) {
+  const qc = useQueryClient();
+  const m = c.mail;
+  const init = () => ({ smtp_user: m?.smtp_user ?? '', app_password: '', from_name: m?.from_name ?? c.tenant.nombre_comercial ?? c.tenant.nombre_legal,
+    reply_to: m?.reply_to ?? '', cc: m?.cc ?? '', auto_send: m?.auto_send ?? true });
+  const [f, setF] = useState(init);
+  useEffect(() => { setF(init()); }, [c.mail]);
+  const save = useMutation({
+    mutationFn: () => api.put('/v2/company/mail', { ...f, app_password: f.app_password || null }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['company'] }),
+  });
+  const test = useMutation({
+    mutationFn: () => api.post<{ to: string }>('/v2/company/mail/test', {}),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['company'] }),
+  });
+  const set = (k: keyof typeof f) => (ev: React.ChangeEvent<HTMLInputElement>) => setF(p => ({ ...p, [k]: k === 'auto_send' ? ev.target.checked : ev.target.value }));
+  return (
+    <div className="tax-card">
+      <div className="tax-card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>Correo de envío (Gmail)</span>
+        {!m ? <Badge tone="warning">Sin configurar</Badge> : m.verified_at ? <Badge tone="success">Verificado</Badge> : <Badge tone="warning">Sin probar</Badge>}
+      </div>
+      <p className="muted" style={{ fontSize: 'var(--text-sm)', marginTop: 0 }}>
+        Desde esta cuenta se envía a cada cliente su DTE (PDF y JSON). Gmail exige una <strong>contraseña de aplicación</strong>:
+        con la verificación en dos pasos activa, créala en{' '}
+        <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">myaccount.google.com/apppasswords</a>{' '}
+        (nombre: «ERP») y pega aquí las 16 letras. Se guarda cifrada y nunca se muestra.
+      </p>
+      <ErrorBanner error={save.error ?? test.error} />
+      {save.isSuccess && !test.data && <div className="banner banner-success">Correo guardado. Pulsa «Enviar correo de prueba» para verificarlo.</div>}
+      {test.data && <div className="banner banner-success">Correo de prueba enviado a {test.data.to}. Revisa la bandeja de entrada.</div>}
+      <div className="two-col">
+        <Field label="Correo de Gmail *"><Input type="email" placeholder="facturacion@gmail.com" value={f.smtp_user} onChange={set('smtp_user')} /></Field>
+        <Field label={m ? 'Contraseña de aplicación (vacío = conservar)' : 'Contraseña de aplicación *'}>
+          <Input type="password" autoComplete="new-password" placeholder="xxxx xxxx xxxx xxxx" value={f.app_password} onChange={set('app_password')} />
+        </Field>
+        <Field label="Nombre del remitente"><Input value={f.from_name} onChange={set('from_name')} /></Field>
+        <Field label="Responder a (opcional)"><Input type="email" placeholder="contabilidad@empresa.com" value={f.reply_to} onChange={set('reply_to')} /></Field>
+        <Field label="Copia a (opcional)"><Input placeholder="copia@empresa.com" value={f.cc} onChange={set('cc')} /></Field>
+      </div>
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '8px 0', fontSize: 'var(--text-sm)' }}>
+        <input type="checkbox" checked={f.auto_send} onChange={set('auto_send')} />
+        Enviar automáticamente cada DTE al correo del cliente al emitirlo
+      </label>
+      <div className="toolbar">
+        <Button onClick={() => save.mutate()} disabled={save.isPending || !f.smtp_user || (!m && !f.app_password)}>
+          {save.isPending ? 'Guardando…' : 'Guardar correo'}
+        </Button>
+        <Button variant="secondary" onClick={() => test.mutate()} disabled={test.isPending || !m}>
+          {test.isPending ? 'Enviando…' : 'Enviar correo de prueba'}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -191,10 +287,6 @@ function FacturacionTab({ c }: { c: Company }) {
   const manage = can('company:manage');
   const [corr, setCorr] = useState<Record<string, string>>(() =>
     Object.fromEntries(TIPOS.map(t => [t.tipo, String(c.correlativos.find(x => x.tipo_dte === t.tipo)?.ultimo_consumido ?? 0)])));
-  const cert = useMutation({
-    mutationFn: async (file: File) => api.post('/v2/company/cert', { cert_base64: await fileToBase64(file) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ['company'] }),
-  });
   const seed = useMutation({
     mutationFn: () => api.post('/v2/company/correlativos', {
       items: TIPOS.map(t => ({ tipo_dte: t.tipo, ultimo_consumido: Math.max(0, parseInt(corr[t.tipo] ?? '0', 10) || 0) })),
@@ -203,23 +295,7 @@ function FacturacionTab({ c }: { c: Company }) {
   });
   return (
     <div style={{ display: 'grid', gap: 'var(--s-5)', maxWidth: 820 }}>
-      <div className="tax-card">
-        <div className="tax-card-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <span>Certificado de firma electrónica</span>
-          {c.cert.present ? <Badge tone="success">Cargado</Badge> : <Badge tone="warning">Pendiente</Badge>}
-        </div>
-        <p className="muted" style={{ fontSize: 'var(--text-sm)', marginTop: 0 }}>
-          Es el archivo <code>.crt</code> que descargas del portal del MH para tu NIT. Con él se firma cada DTE.
-        </p>
-        <ErrorBanner error={cert.error} />
-        {cert.isSuccess && <div className="banner banner-success">Certificado guardado.</div>}
-        {!c.emisor ? <div className="banner banner-info">Guarda primero los datos fiscales: el certificado se asocia al NIT.</div> : manage && (
-          <label className="btn btn-secondary" style={{ cursor: 'pointer' }}>
-            {cert.isPending ? 'Subiendo…' : c.cert.present ? 'Reemplazar certificado' : 'Subir certificado .crt'}
-            <input type="file" accept=".crt" hidden onChange={ev => { const f = ev.target.files?.[0]; ev.target.value = ''; if (f) cert.mutate(f); }} />
-          </label>
-        )}
-      </div>
+      <CertCard c={c} />
 
       <div className="tax-card">
         <div className="tax-card-title">Correlativos de DTE</div>

@@ -20,6 +20,7 @@ import { getEmisor } from '../tenants/tenant.repo.js';
 import { configForTenant } from '../tenants/emisor.adapter.js';
 import * as correlativos from '../tenants/correlativo.repo.js';
 import { query } from '../db/client.js';
+import { autoSendDte, sendDteMail } from '../mail/tenant-mail.js';
 
 /**
  * Rutas v2 — multi-tenant, gated por `requireAuth`. Cada handler resuelve
@@ -206,6 +207,9 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
         req.log.warn({ err: pdfErr }, 'no se pudo generar el PDF del DTE v2 (no crítico)');
       }
 
+      // Envío automático al correo del receptor (no bloquea ni falla la emisión)
+      void autoSendDte(tenantId, dte.identificacion.codigoGeneracion, globalCfg.STORAGE_DIR, req.log);
+
       req.log.info({
         audit: 'CORRELATIVO_COMMITTED',
         tenantId, consecutivo, tipoDte: codigoTipo,
@@ -234,6 +238,14 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
       }
       throw e;
     }
+  });
+
+  // ── POST /v2/dte/:codigo/email ── reenvía el DTE (PDF + JSON) por correo
+  app.post('/v2/dte/:codigo/email', async (req, reply) => {
+    const { codigo } = req.params as { codigo: string };
+    const b = (req.body ?? {}) as { to?: string | null };
+    const r = await sendDteMail(req.tenantId!, codigo.toUpperCase(), globalCfg.STORAGE_DIR, b.to ?? null);
+    return reply.send({ success: true, ...r });
   });
 
   // ── POST /v2/dte/annul ────────────────────────────────────────────────────
