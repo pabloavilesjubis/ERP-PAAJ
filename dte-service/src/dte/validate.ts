@@ -36,11 +36,25 @@ const ajv = new Ajv({
 });
 addFormats(ajv);
 
+/**
+ * El esquema oficial de invalidación trae el número de control como
+ * «^DTE-0[0-9]|1[0-2]-…»: sin paréntesis, la alternativa deja fuera los tipos 11 a 15
+ * (p. ej. la FSE «DTE-14-…»), que el MH sí invalida. Se valida con el patrón que quiso
+ * decir, igual al de los DTE: tipos 01 a 15.
+ */
+export const PATRON_NUMERO_CONTROL = '^DTE-(0[0-9]|1[0-5])-[A-Z0-9]{8}-[0-9]{15}$';
+function corregirPatronNumeroControl(schema: Record<string, unknown>): void {
+  const doc = (schema.properties as Record<string, { properties?: Record<string, { pattern?: string }> }> | undefined)?.documento;
+  const nc = doc?.properties?.numeroControl;
+  if (nc?.pattern) nc.pattern = PATRON_NUMERO_CONTROL;
+}
+
 const validators: Record<SchemaKey, ValidateFunction> = {} as Record<SchemaKey, ValidateFunction>;
 
 for (const [key, file] of Object.entries(SCHEMA_FILES) as Array<[SchemaKey, string]>) {
   const path = resolve(SCHEMAS_DIR, file);
   const schema = JSON.parse(readFileSync(path, 'utf-8')) as Record<string, unknown>;
+  if (key === 'anulacion') corregirPatronNumeroControl(schema);
   validators[key] = ajv.compile(schema);
 }
 
