@@ -190,6 +190,13 @@ export class Storage {
    * por (tipo_dte, created_at). El filtro `since` permite sync incremental
    * desde el ERP sin re-leer todo en cada poll.
    */
+  /** DTE por código de generación (recorre el almacén; se usa al anular). */
+  async getDteByCodigo(codigoGeneracion: string): Promise<DteRecord | null> {
+    const cg = codigoGeneracion.toUpperCase();
+    const all = await this.listDtes({ limit: Number.MAX_SAFE_INTEGER });
+    return all.find(r => (r.codigo_generacion ?? '').toUpperCase() === cg) ?? null;
+  }
+
   async listDtes(opts: {
     since?: string;          // ISO datetime; incluye DTEs con created_at >= since
     tipoDte?: DteRecord['tipo_dte'];

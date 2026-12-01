@@ -6,7 +6,7 @@ import { buildFcf, type FcfInput } from '../dte/builders/fcf.js';
 import { buildFse, type FseInput } from '../dte/builders/fse.js';
 import { buildNc, type NcInput } from '../dte/builders/nc.js';
 import { buildFex, type FexInput } from '../dte/builders/fex.js';
-import { buildAnulacion, type AnulacionInput } from '../dte/builders/anulacion.js';
+import { buildAnulacion, conDatosDelDteGuardado, type AnulacionInput, type DteGuardado } from '../dte/builders/anulacion.js';
 import { firmar } from '../signing/firmador.js';
 import { annulDte } from '../mh/annul.js';
 import { submitDte } from '../mh/submit.js';
@@ -261,7 +261,9 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
         || !partial.nombreSolicita || !partial.tipDocSolicita || !partial.numDocSolicita) {
       throw new ValidationError('Faltan campos obligatorios para anular');
     }
-    const own = await query<{ estado: string }>('SELECT estado FROM dtes WHERE tenant_id = $1 AND codigo_generacion = $2',
+    const own = await query<{ estado: string } & DteGuardado>(
+      `SELECT estado, tipo_dte, numero_control, sello_recibido, fec_emi, dte_json
+         FROM dtes WHERE tenant_id = $1 AND codigo_generacion = $2`,
       [tenantId, partial.codigoGeneracion]);
     if (!own.rows.length) throw new ValidationError('Ese DTE no fue emitido por esta empresa');
     if (own.rows[0]!.estado === 'ANULADO') throw new ValidationError('El DTE ya está anulado');
@@ -270,7 +272,8 @@ export function registerV2Routes(app: FastifyInstance, globalCfg: Config): void 
     if (!emisor) throw new ValidationError('tenant_emisor no configurado', { tenantId });
     assertCredenciales(emisor);
     const tenantCfg = configForTenant(globalCfg, emisor);
-    const evento = buildAnulacion(tenantCfg, partial as AnulacionInput);
+    // Fecha de emisión, número de control y sello: los del DTE guardado, no los del navegador
+    const evento = buildAnulacion(tenantCfg, conDatosDelDteGuardado(partial as AnulacionInput, own.rows[0]));
     validateAgainstSchema('anulacion', evento);
     const documento = await firmar(tenantCfg, evento);
     const result = await annulDte({ cfg: tenantCfg, documento });

@@ -6,6 +6,9 @@ import { App } from '@/app/App';
 import { AuthGate } from '@/auth/AuthGate';
 import { BrandingProvider } from '@/branding/BrandingProvider';
 import '@/styles/globals.css';
+import { startVersionWatch } from '@/lib/app-version';
+
+startVersionWatch();
 
 const queryClient = new QueryClient({
   defaultOptions: {

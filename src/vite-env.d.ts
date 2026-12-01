@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+/** Versión de este build (commit en Vercel); ver vite.config.ts. */
+declare const __APP_VERSION__: string;

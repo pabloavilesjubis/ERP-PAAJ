@@ -100,3 +100,35 @@ export function buildAnulacion(cfg: Config, input: AnulacionInput): AnulacionEve
 function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
+
+/** Lo que el servidor tiene guardado del DTE que se va a anular. */
+export interface DteGuardado {
+  tipo_dte: string;
+  numero_control: string;
+  sello_recibido: string | null;
+  fec_emi: unknown;                       // texto o Date de Postgres
+  dte_json?: unknown;
+}
+
+const isoLocal = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+
+/**
+ * Los datos del documento que el MH compara con el DTE original (tipo, número de
+ * control, sello y fecha de emisión) salen del DTE guardado, no del navegador: una
+ * pestaña con una versión vieja o datos en caché mandaba otra fecha y el MH respondía
+ * «fecEmi: DATO NO COINCIDE CON DTE». La fecha firmada en el DTE manda.
+ */
+export function conDatosDelDteGuardado(input: AnulacionInput, g: DteGuardado | null | undefined): AnulacionInput {
+  if (!g) return input;
+  const ident = (g.dte_json as { identificacion?: { fecEmi?: string } } | null | undefined)?.identificacion;
+  const firmada = ident?.fecEmi && /^\d{4}-\d{2}-\d{2}$/.test(ident.fecEmi) ? ident.fecEmi : null;
+  const fecEmi = firmada
+    ?? (g.fec_emi instanceof Date ? isoLocal(g.fec_emi) : (String(g.fec_emi ?? '').slice(0, 10) || input.fecEmi));
+  return {
+    ...input,
+    tipoDte: (g.tipo_dte || input.tipoDte) as AnulacionInput['tipoDte'],
+    numeroControl: g.numero_control || input.numeroControl,
+    selloRecibido: g.sello_recibido || input.selloRecibido,
+    fecEmi,
+  };
+}

@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import type { Config } from './config.js';
 import type { Storage } from './beon/storage.js';
-import { buildAnulacion, type AnulacionInput } from './dte/builders/anulacion.js';
+import { buildAnulacion, conDatosDelDteGuardado, type AnulacionInput } from './dte/builders/anulacion.js';
 import { buildCcf, type CcfInput } from './dte/builders/ccf.js';
 import { buildFcf, type FcfInput } from './dte/builders/fcf.js';
 import { buildFse, type FseInput } from './dte/builders/fse.js';
@@ -200,7 +200,9 @@ export function registerRoutes(app: FastifyInstance, cfg: Config, storage: Stora
         || !partial.nombreSolicita || !partial.tipDocSolicita || !partial.numDocSolicita) {
       throw new ValidationError('Faltan campos obligatorios para anular');
     }
-    const evento = buildAnulacion(cfg, partial as AnulacionInput);
+    // Fecha de emisión, número de control y sello: los del DTE guardado (si está en el almacén), no los del navegador
+    const guardado = await storage.getDteByCodigo(partial.codigoGeneracion).catch(() => null);
+    const evento = buildAnulacion(cfg, conDatosDelDteGuardado(partial as AnulacionInput, guardado));
     validateAgainstSchema('anulacion', evento);
     const documento = await firmar(cfg, evento);
     const result = await annulDte({ cfg, documento });

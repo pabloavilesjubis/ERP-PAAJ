@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { reloadIfStale, reloadNow, useAppVersion } from '@/lib/app-version';
 import { Icon } from '@/components/icons/Icon';
 import { MONTHS } from '@/config/constants';
 import { usePeriodStore } from '@/stores/period.store';
@@ -159,6 +160,9 @@ export function AppShell() {
   const legacyAuth = useAuthStore();
   const dataError = useDataStore(s => s.error);
   const saving = useDataStore(s => s.saving);
+  const stale = useAppVersion(s => s.stale);
+  // Hay una versión nueva publicada: al cambiar de pantalla (momento seguro) se recarga
+  useEffect(() => { if (!saving) reloadIfStale(); }, [location.pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   // Soporta ambos modos: legacy (auth.store con email/signOut) y SaaS
   // (Supabase via useAuth). El SaaS toma precedencia si hay sesión.
   const { user, signOutSaas } = useSaasAuth();
@@ -304,6 +308,17 @@ export function AppShell() {
               fontSize: 'var(--text-xs)', color: 'var(--fg-3)', boxShadow: 'var(--shadow-1)',
               zIndex: 50,
             }}>Guardando…</div>
+          )}
+          {stale && (
+            <div role="status" style={{
+              position: 'fixed', bottom: 16, left: '50%', transform: 'translateX(-50%)',
+              background: 'var(--surface-1)', border: '1px solid var(--border)',
+              padding: '8px 12px', borderRadius: 'var(--r-pill)', boxShadow: 'var(--shadow-1)',
+              fontSize: 'var(--text-sm)', zIndex: 60, display: 'flex', gap: 10, alignItems: 'center',
+            }}>
+              Hay una versión nueva del ERP.
+              <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={reloadNow}>Actualizar ahora</button>
+            </div>
           )}
           <Outlet />
         </main>
