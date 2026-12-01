@@ -115,7 +115,7 @@ export async function sendDteMail(tenantId: number, codigoGeneracion: string, st
   const pdfPath = path.join(outDir, `${rec.codigo_generacion}.pdf`);
   let pdf: Buffer;
   try { pdf = await readFile(pdfPath); } catch {
-    await buildDteFiles({ rec: { ...rec, erp_invoice_id: rec.codigo_generacion } as DteRecord, outDir });
+    await buildDteFiles({ rec: { ...rec, erp_invoice_id: rec.codigo_generacion } as DteRecord, outDir, tenantId });
     pdf = await readFile(pdfPath);
   }
   const json = Buffer.from(JSON.stringify({ ...(rec.dte_json as object), firmaElectronica: rec.documento_jws, selloRecibido: rec.sello_recibido }, null, 2));
