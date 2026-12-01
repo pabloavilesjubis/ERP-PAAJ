@@ -114,8 +114,11 @@ export type ClaseDocumento = '1' | '2' | '3' | '4';
 
 /** Tipo de documento (códigos del MH): 03=CCF, 14=Sujeto Excluido, etc. */
 export interface CompraMetadata {
-  /** Gasto financiero (intereses de préstamos y tarjetas): deducible en renta, sin IVA acreditable */
-  categoria?: 'gasto_financiero' | string;
+  /**
+   * gasto_financiero: intereses de préstamos y tarjetas, deducibles en renta, sin IVA acreditable.
+   * gasto_medico: medicinas y doctores (farmacias, médicos, hospitales), gasto personal sin IVA acreditable.
+   */
+  categoria?: 'gasto_financiero' | 'gasto_medico' | string;
   /** Parte de intereses del documento (el resto: capital, pólizas, comisiones) */
   intereses?: string;
   detalleIntereses?: Array<{ fecha?: string; descripcion: string; monto: number }>;

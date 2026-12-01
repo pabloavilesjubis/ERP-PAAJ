@@ -58,6 +58,7 @@ interface FormState {
   afpRetenido: string;            // F-14 campo 12 (solo empleados op 01/60)
   isssRetenido: string;           // F-14 campo 13 (solo empleados op 01/60)
   gastoFinanciero: boolean;       // intereses de préstamos/tarjetas: gasto deducible en renta
+  gastoMedico: boolean;           // medicinas y doctores: gasto personal, sin crédito fiscal
   intereses: string;
   deducibleRenta: boolean;
 }
@@ -84,6 +85,7 @@ const emptyForm: FormState = {
   numeroAnexo: '3',
   aplicaRetencion: false,
   gastoFinanciero: false,
+  gastoMedico: false,
   intereses: '',
   deducibleRenta: true,
   tipoPersona: 'natural',
@@ -311,6 +313,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
       afpRetenido: m.afpRetenido ?? '',
       isssRetenido: m.isssRetenido ?? '',
       gastoFinanciero: m.categoria === 'gasto_financiero',
+      gastoMedico: m.categoria === 'gasto_medico',
       intereses: m.intereses ?? '',
       deducibleRenta: m.deducibleRenta !== false,
     });
@@ -496,7 +499,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
       cuenta: pm.cuenta,
       fechaCorte: pm.fechaCorte,
       otrosCargos: pm.otrosCargos,
-      categoria: form.gastoFinanciero ? 'gasto_financiero' : undefined,
+      categoria: form.gastoFinanciero ? 'gasto_financiero' : form.gastoMedico ? 'gasto_medico' : undefined,
       intereses: form.gastoFinanciero ? (num(form.intereses) > 0 ? num(form.intereses) : num(form.monto)).toFixed(2) : undefined,
       detalleIntereses: form.gastoFinanciero ? pm.detalleIntereses : undefined,
       deducibleRenta: form.gastoFinanciero ? form.deducibleRenta : undefined,
@@ -509,7 +512,8 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
       nrc: form.nrc,
       descripcion: form.descripcion,
       monto: form.monto,
-      ivaCredito: ivaAuto,
+      // El gasto médico es personal: su IVA no se acredita
+      ivaCredito: form.gastoMedico ? '0.00' : ivaAuto,
       notas: form.notas,
       metadata,
       adjuntos: previo?.adjuntos,
@@ -656,6 +660,9 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
                     </td>
                     <td style={{ fontWeight: 500 }}>
                       {r.proveedor}
+                      {m.categoria === 'gasto_medico' && (
+                        <div style={{ fontSize: 'var(--text-xs)', fontWeight: 400 }}><span className="badge badge-success">Gasto médico</span></div>
+                      )}
                       {esFinanciero(r) && (
                         <div style={{ fontSize: 'var(--text-xs)', fontWeight: 400, color: 'var(--fg-3)' }}>
                           <span className="badge badge-info">Gasto financiero</span> intereses {fmt(interesesDe(r))}{m.cuenta ? ` · ${m.cuenta}` : ''}
@@ -937,11 +944,23 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
             </div>
           </div>
 
+          {/* Gasto médico (medicinas y doctores) — personal, sin crédito fiscal */}
+          <div style={{ background: 'var(--surface-2)', borderRadius: 'var(--r-md)', padding: 'var(--s-4)', border: '1px solid var(--border)' }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 500 }}>
+              <input type="checkbox" checked={form.gastoMedico}
+                onChange={e => { const checked = e.target.checked; setForm(p => ({ ...p, gastoMedico: checked, gastoFinanciero: checked ? false : p.gastoFinanciero })); }} />
+              Gasto médico — medicinas y doctores
+            </label>
+            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 4, marginLeft: 24 }}>
+              Farmacias, médicos, hospitales, clínicas y laboratorios. Es gasto personal: el IVA no se acredita. Las facturas que llegan al buzón de una farmacia o un médico se marcan solas.
+            </div>
+          </div>
+
           {/* Gasto financiero (intereses) — deducible en renta */}
           <div style={{ background: 'var(--surface-2)', borderRadius: 'var(--r-md)', padding: 'var(--s-4)', border: '1px solid var(--border)' }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--s-2)', cursor: 'pointer', fontSize: 'var(--text-sm)', fontWeight: 500 }}>
               <input type="checkbox" checked={form.gastoFinanciero}
-                onChange={e => { const checked = e.target.checked; setForm(p => ({ ...p, gastoFinanciero: checked, intereses: checked ? (p.intereses || p.monto) : '' })); }} />
+                onChange={e => { const checked = e.target.checked; setForm(p => ({ ...p, gastoFinanciero: checked, gastoMedico: checked ? false : p.gastoMedico, intereses: checked ? (p.intereses || p.monto) : '' })); }} />
               Gasto financiero — intereses de préstamo o tarjeta
             </label>
             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 4, marginLeft: 24 }}>

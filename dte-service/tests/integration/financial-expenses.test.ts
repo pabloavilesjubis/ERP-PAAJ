@@ -241,4 +241,55 @@ describe.skipIf(!hasDb)('gastos financieros: intereses de bancos y estados de cu
     const list = (await app.inject({ method: 'GET', url: `/v2/received?q=${code}`, headers: auth(t.token) })).json().items;
     expect(list.find((x: { status: string }) => x.status === 'registrado')).toMatchObject({ has_pdf: true });
   });
+
+  describe('gastos médicos (medicinas y doctores)', () => {
+    // Factura de consumidor final de una farmacia, como la mandan (receptor con DUI y guion)
+    const farmaciaDte = (code: string, emisor: Record<string, unknown>, tipoDte = '01') => JSON.stringify({
+      identificacion: { version: 1, ambiente: '01', tipoDte, numeroControl: `DTE-${tipoDte}-S085P001-${code.slice(9, 13).padStart(15, '0')}`, codigoGeneracion: code, fecEmi: '2026-10-08' },
+      emisor: { nrc: '4065', ...emisor },
+      receptor: tipoDte === '03'
+        ? { nit: DUI, nrc: '7654321', nombre: HOLDER }
+        : { tipoDocumento: '13', numDocumento: '07654321-0', nrc: null, nombre: HOLDER },
+      cuerpoDocumento: [{ numItem: 1, descripcion: 'Alcohol 70 grados galon', cantidad: 1, ventaGravada: tipoDte === '03' ? 11.5 : 13, ventaExenta: 0, ventaNoSuj: 0, noGravado: 0, ivaItem: 1.5 }],
+      resumen: tipoDte === '03'
+        ? { totalGravada: 11.5, totalExenta: 0, totalNoSuj: 0, tributos: [{ codigo: '20', valor: 1.5 }], montoTotalOperacion: 13, totalPagar: 13 }
+        : { totalGravada: 13, totalExenta: 0, totalNoSuj: 0, totalIva: 1.5, montoTotalOperacion: 13, totalPagar: 13 },
+      selloRecibido: `2026${code.replace(/-/g, '').slice(0, 36)}`,
+    });
+    const farmacia = { nit: '06142212650099', nombre: 'Farmacia de Prueba S.A. de C.V.', codActividad: '46491', descActividad: 'Venta de productos farmacéuticos y medicinales' };
+    const up = async (name: string, content: string) => (await app.inject({ method: 'POST', url: '/v2/received/upload', headers: auth(t.token),
+      payload: { files: [{ name, content }] } })).json().results[0];
+
+    it('factura de farmacia con el DUI del titular: gasto médico sin crédito fiscal', async () => {
+      const r = await up('farmacia.json', farmaciaDte('6B2E4862-0000-4C78-A2BE-9E763656D55B', farmacia));
+      expect(r, JSON.stringify(r)).toMatchObject({ status: 'registrado', detail: expect.stringMatching(/gasto médico/) });
+      const c = await compra(r.compra_id);
+      expect(c.metadata).toMatchObject({ categoria: 'gasto_medico', tipoDocumento: '01', ivaNoDeducible: '1.50' });
+      expect(Number(c.iva)).toBe(0);
+      expect(Number(c.total)).toBe(13);
+    });
+
+    it('un CCF de médico tampoco da crédito fiscal', async () => {
+      const r = await up('doctor.json', farmaciaDte('6B2E4862-1111-4C78-A2BE-9E763656D55B',
+        { nit: '06140101990011', nombre: 'Clinica Pediatrica de Prueba', codActividad: '86201', descActividad: 'Actividades de médicos' }, '03'));
+      expect(r.status, JSON.stringify(r)).toBe('registrado');
+      const c = await compra(r.compra_id);
+      expect(c.metadata.categoria).toBe('gasto_medico');
+      expect(Number(c.iva)).toBe(0);
+    });
+
+    it('una farmacia veterinaria no es gasto médico', async () => {
+      const r = await up('vet.json', farmaciaDte('6B2E4862-2222-4C78-A2BE-9E763656D55B',
+        { nit: '06140101990022', nombre: 'Agroservicio de Prueba', codActividad: '46491', descActividad: 'Venta de productos de uso veterinario' }));
+      expect((await compra(r.compra_id)).metadata.categoria).toBeUndefined();
+    });
+
+    it('un proveedor marcado como gasto médico en Contribuyentes se reconoce', async () => {
+      const { query } = await db();
+      await query(`INSERT INTO contribuyentes (tenant_id, nombre, nit, tipo, metadata) VALUES ($1, 'Optica de Prueba', '06140101990033', 'Proveedor', '{"categoriaGasto": "gasto_medico"}')`, [t.tenantId]);
+      const r = await up('optica.json', farmaciaDte('6B2E4862-3333-4C78-A2BE-9E763656D55B',
+        { nit: '06140101990033', nrc: '', nombre: 'Optica de Prueba', codActividad: '47739', descActividad: 'Venta de lentes' }));
+      expect((await compra(r.compra_id)).metadata.categoria).toBe('gasto_medico');
+    });
+  });
 });

@@ -272,6 +272,11 @@ export function DashboardPage() {
           <TaxRow label="Gastos financieros deducibles (intereses)"
             sub={`${renta.documentos.financieros} documentos de bancos y estados de cuenta${renta.gastosFinancierosNoDeducibles > 0 ? ` · ${fmt(renta.gastosFinancierosNoDeducibles)} marcados como no deducibles` : ''}`}
             value={`− ${fmt(renta.gastosFinancieros)}`} variant="credit" />
+          {renta.gastosMedicos > 0 && (
+            <TaxRow label="Gastos médicos (medicinas y doctores)"
+              sub={`${renta.documentos.medicos} documentos de farmacias, médicos y hospitales · deducción personal (art. 33 LISR)`}
+              value={`− ${fmt(renta.gastosMedicos)}`} variant="credit" />
+          )}
           <TaxRow label="Renta neta imponible" value={fmt(renta.rentaNeta)} />
           <TaxRow label="Impuesto según tabla"
             sub={renta.tramo && renta.tramo.tasa > 0
@@ -286,8 +291,9 @@ export function DashboardPage() {
             <div className="tax-total-value">{fmt(Math.abs(renta.aPagar))}</div>
           </div>
           <div className="tax-row-sub" style={{ marginTop: 'var(--s-3)' }}>
-            Estimación de apoyo con lo registrado en el sistema. Tabla anual = tabla mensual de retención vigente × 12. No incluye deducciones
-            personales (gastos médicos, colegiaturas), planillas ni otros ingresos; los intereses solo son deducibles si el préstamo se usa en tu
+            Estimación de apoyo con lo registrado en el sistema. Tabla anual = tabla mensual de retención vigente × 12. No incluye otras deducciones
+            personales (colegiaturas, la deducción fija), planillas ni otros ingresos; los gastos médicos se deducen si son del país y con
+            receta en el caso de las medicinas; los intereses solo son deducibles si el préstamo se usa en tu
             actividad. Confírmalo con tu contador antes de declarar.
           </div>
         </div>

@@ -36,6 +36,8 @@ export interface RentaAnual {
   costosGastos: number;
   gastosFinancieros: number;
   gastosFinancierosNoDeducibles: number;
+  /** Medicinas y doctores (categoria gasto_medico): deducción personal, aparte de los costos del negocio */
+  gastosMedicos: number;
   rentaNeta: number;
   impuesto: number;
   tramo: Tramo | null;
@@ -44,7 +46,7 @@ export interface RentaAnual {
   pagoACuenta: number;
   anticipos: number;
   aPagar: number;
-  documentos: { ventas: number; compras: number; financieros: number };
+  documentos: { ventas: number; compras: number; financieros: number; medicos: number };
 }
 
 const anulado = (m: { anulado?: boolean } | undefined) => !!m?.anulado;
@@ -76,9 +78,15 @@ export function estimarRentaAnual(args: {
   let gastosFinancieros = 0;
   let noDeducibles = 0;
   let financieros = 0;
+  let gastosMedicos = 0;
+  let medicos = 0;
   for (const c of cp) {
     const base = num(c.monto) - num(c.ivaCredito);
-    if (c.metadata?.categoria === 'gasto_financiero') {
+    if (c.metadata?.categoria === 'gasto_medico') {
+      // Gasto personal: el documento completo (el IVA no se acredita)
+      medicos++;
+      gastosMedicos += num(c.monto);
+    } else if (c.metadata?.categoria === 'gasto_financiero') {
       financieros++;
       const intereses = Math.min(num(c.metadata.intereses ?? c.monto), base);
       if (c.metadata.deducibleRenta === false) noDeducibles += intereses;
@@ -90,8 +98,9 @@ export function estimarRentaAnual(args: {
   }
   costosGastos = round2(costosGastos);
   gastosFinancieros = round2(gastosFinancieros);
+  gastosMedicos = round2(gastosMedicos);
 
-  const rentaNeta = round2(ingresos - costosGastos - gastosFinancieros);
+  const rentaNeta = round2(ingresos - costosGastos - gastosFinancieros - gastosMedicos);
   const { impuesto, tramo } = impuestoTabla(rentaNeta, args.tablaAnual);
 
   // Anticipos: renta que le retuvieron los clientes (p. ej. 10 % por servicios) y el pago a
@@ -103,8 +112,8 @@ export function estimarRentaAnual(args: {
   const anticipos = round2(retenciones + pagoACuenta);
 
   return {
-    ingresos, costosGastos, gastosFinancieros, gastosFinancierosNoDeducibles: round2(noDeducibles), rentaNeta, impuesto, tramo,
+    ingresos, costosGastos, gastosFinancieros, gastosFinancierosNoDeducibles: round2(noDeducibles), gastosMedicos, rentaNeta, impuesto, tramo,
     retenciones, ventasConRetencion, pagoACuenta, anticipos, aPagar: round2(impuesto - anticipos),
-    documentos: { ventas: vc.length + vt.length, compras: cp.length, financieros },
+    documentos: { ventas: vc.length + vt.length, compras: cp.length - medicos, financieros, medicos },
   };
 }

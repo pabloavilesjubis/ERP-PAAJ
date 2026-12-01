@@ -40,3 +40,20 @@ describe('renta anual estimada (persona natural)', () => {
     expect(r.aPagar).toBe(455.75);
   });
 });
+
+describe('gastos médicos en la renta anual', () => {
+  it('van aparte de los costos del negocio y se restan completos', () => {
+    const r = estimarRentaAnual({
+      ventasConsumidor: [], year: 2026, tablaAnual: anualDeMensual(TABLA_MENSUAL_DEFAULT),
+      ventasContribuyente: [{ id: 'v', fecha: '2026-05-01', cliente: 'X', nrc: '', descripcion: '', gravado: '1000.00', exento: '0.00', metadata: {} }],
+      compras: [
+        { id: 'm', fecha: '2026-10-08', proveedor: 'Farmacia', nrc: '', descripcion: '', monto: '13.00', ivaCredito: '0.00', metadata: { categoria: 'gasto_medico' } },
+        { id: 'c', fecha: '2026-10-08', proveedor: 'Tienda', nrc: '', descripcion: '', monto: '113.00', ivaCredito: '13.00', metadata: {} },
+      ],
+    } as never);
+    expect(r.gastosMedicos).toBe(13);
+    expect(r.costosGastos).toBe(100);
+    expect(r.rentaNeta).toBe(887);
+    expect(r.documentos).toMatchObject({ compras: 1, medicos: 1 });
+  });
+});
