@@ -166,6 +166,6 @@ export async function sendDteMail(tenantId: number, codigoGeneracion: string, st
     throw new ValidationError(error);
   }
   await query(`UPDATE dtes SET email_envio = $3::JSONB WHERE tenant_id = $1 AND codigo_generacion = $2`,
-    [tenantId, codigoGeneracion, JSON.stringify({ to: toList, at: new Date().toISOString(), ok: true })]);
-  return { to: toList };
+    [tenantId, codigoGeneracion, JSON.stringify({ to: toList, cc: ccList, at: new Date().toISOString(), ok: true })]);
+  return { to: toList, cc: ccList };
 }
