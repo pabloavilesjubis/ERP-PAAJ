@@ -97,7 +97,7 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
   const rows = data.ventasConsumidor.filter(r => matchesPeriod(r.fecha, mode, month, year));
   // Las facturas invalidadas se listan, pero no suman
   const totalMonto = vigentes(rows).reduce((s, r) => s + num(r.monto), 0);
-  const totalIva = totalMonto * IVA_RATE;
+  const totalIva = totalMonto * IVA_RATE / (1 + IVA_RATE);   // el monto trae el IVA incluido
   const hasPosData = rows.some(r => r.metadata?.source === 'pos');
 
   function openNew() {
@@ -276,7 +276,7 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
           {form.monto && (
             <div style={{ background: 'var(--surface-2)', borderRadius: 'var(--r-md)', padding: 'var(--s-3) var(--s-4)', display: 'flex', gap: 'var(--s-5)' }}>
               <div className="total-item">Subtotal: <strong>{fmt(num(form.monto) / 1.13)}</strong></div>
-              <div className="total-item">IVA (13%): <strong style={{ color: 'var(--danger-text)' }}>{fmt(num(form.monto) * IVA_RATE)}</strong></div>
+              <div className="total-item">IVA (13%): <strong style={{ color: 'var(--danger-text)' }}>{fmt(num(form.monto) * IVA_RATE / (1 + IVA_RATE))}</strong></div>
             </div>
           )}
         </Modal>
@@ -497,7 +497,7 @@ function SimpleTable({
             <td className="muted">{displayDate(r.fecha)}</td>
             <td>{r.descripcion}</td>
             <td className="num">{fmt(r.monto)}</td>
-            <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(num(r.monto) * IVA_RATE)}</td>
+            <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(num(r.monto) * IVA_RATE / (1 + IVA_RATE))}</td>
             <td className="num">{fmt(num(r.monto) / 1.13)}</td>
             <td><DteVentaAcciones coleccion="ventasConsumidor" venta={r} onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
           </tr>

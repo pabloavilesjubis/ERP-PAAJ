@@ -65,7 +65,9 @@ export function estimarRentaAnual(args: {
 
   // Ingresos sin IVA: la factura de consumidor final lo trae incluido
   const ingresosVc = vc.reduce((s, r) => s + num(r.monto) / (1 + IVA_RATE), 0);
-  const ingresosVt = vt.reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
+  // Una nota de crédito (05) resta
+  const sg = (r: VentaContribuyente) => (r.metadata?.tipoDocumento === '05' ? -1 : 1);
+  const ingresosVt = vt.reduce((s, r) => s + sg(r) * (num(r.gravado) + num(r.exento)), 0);
   const ingresos = round2(ingresosVc + ingresosVt);
 
   // Costos y gastos sin el IVA acreditable (el IVA de una factura 01 es costo); de los
@@ -95,8 +97,8 @@ export function estimarRentaAnual(args: {
   // Anticipos: renta que le retuvieron los clientes (p. ej. 10 % por servicios) y el pago a
   // cuenta mensual del F-14 sobre las ventas que no tuvieron retención
   const conRetencion = vt.filter(r => num(r.metadata?.retencionRenta ?? 0) > 0);
-  const retenciones = round2(vt.reduce((s, r) => s + num(r.metadata?.retencionRenta ?? 0), 0));
-  const ventasConRetencion = round2(conRetencion.reduce((s, r) => s + num(r.gravado) + num(r.exento), 0));
+  const retenciones = round2(vt.reduce((s, r) => s + sg(r) * num(r.metadata?.retencionRenta ?? 0), 0));
+  const ventasConRetencion = round2(conRetencion.reduce((s, r) => s + sg(r) * (num(r.gravado) + num(r.exento)), 0));
   const pagoACuenta = round2(Math.max(ingresos - ventasConRetencion, 0) * (args.pagoACuentaRate ?? PAGO_CUENTA_RATE));
   const anticipos = round2(retenciones + pagoACuenta);
 

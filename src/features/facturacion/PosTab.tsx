@@ -6,6 +6,7 @@ import { Field, Input, Select } from '@/components/ui/Field';
 import { Modal } from '@/components/ui/Modal';
 import { fmt, newId, num } from '@/lib/utils/format';
 import { useDataStore } from '@/stores/data.store';
+import { clienteRetieneRenta, retencionRentaDe } from '@/lib/utils/retencion-clientes';
 import { env } from '@/config/env';
 import {
   DEPARTAMENTOS, findActividad, getMunicipiosFor,
@@ -453,6 +454,10 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
           ncRelacionadaCodigo: ncRelacionada,
         },
       };
+      // El cliente que retiene renta (10 %) en sus CCF también la retiene en este
+      if (tipo === 'ccf' && clienteRetieneRenta(useDataStore.getState().data.ventasContribuyente, { nit: cliente!.nit, nrc: cliente!.nrc, nombre: cliente!.nombre })) {
+        venta.metadata = { ...venta.metadata, retencionRenta: retencionRentaDe(totals.subtotal) };
+      }
       await patch(prev => ({
         ...prev,
         ventasContribuyente: [...prev.ventasContribuyente, venta],

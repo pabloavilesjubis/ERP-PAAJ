@@ -1,7 +1,8 @@
 import { ackDteSync, listDtes, type DteListedRecord } from './client';
 import { usesTenantDteApi } from './tenant-routing';
 import type { AppData, VentaConsumidor, VentaContribuyente } from '@/types/domain';
-import { newId } from '@/lib/utils/format';
+import { newId, num } from '@/lib/utils/format';
+import { clienteRetieneRenta, retencionRentaDe } from '@/lib/utils/retencion-clientes';
 
 /**
  * Sincroniza DTEs emitidos vía API (`POST /dte/emitir` desde BEON u otro
@@ -143,6 +144,11 @@ export async function syncDtesFromApi(
             skipped++;
           }
         } else {
+          // Un cliente que retiene renta en sus CCF (el 10 % no viene en el DTE) la retiene en este
+          if (!venta.metadata?.retencionRenta && venta.metadata?.tipoDocumento === '03'
+            && clienteRetieneRenta(ventasContribuyente, { nit: venta.metadata?.nit, nrc: venta.nrc, nombre: venta.cliente })) {
+            venta.metadata = { ...venta.metadata, retencionRenta: retencionRentaDe(num(venta.gravado), num(venta.exento)) };
+          }
           ventasContribuyente.push(venta);
           added++;
           ackedCodigos.push(codGen);
