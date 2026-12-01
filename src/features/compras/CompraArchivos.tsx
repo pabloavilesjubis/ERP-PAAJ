@@ -6,7 +6,7 @@ import type { ApiAdapter } from '@/lib/data/api-adapter';
 import { downloadJsonFile, dteJsonDocument } from '@/lib/dte/jws';
 import { downloadDtePdf, extractPdfData } from '@/lib/dte/pdf';
 import { dteAuthHeaders } from '@/lib/dte/tenant-routing';
-import { fileToBase64 } from '@/features/empresa/EmisorFields';
+import { subirAdjuntoCompra } from '@/lib/compras/adjuntos';
 import { useDataStore } from '@/stores/data.store';
 import type { Compra } from '@/types/domain';
 
@@ -71,14 +71,7 @@ export function CompraArchivos({ compra }: { compra: Compra }) {
     setError(null);
     setBusy(kind);
     try {
-      const res = await fetch(url(kind), {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...dteAuthHeaders() },
-        body: JSON.stringify({ filename: file.name, content_base64: await fileToBase64(file) }),
-      });
-      const body = await res.json().catch(() => null) as { message?: string; filename?: string; size?: number } | null;
-      if (!res.ok) throw new Error(body?.message ?? `HTTP ${res.status}`);
-      const info = { filename: body?.filename ?? file.name, size: body?.size ?? file.size };
+      const info = await subirAdjuntoCompra(compra.id, kind, file);
       await patch(prev => ({
         ...prev,
         compras: prev.compras.map(c => c.id === compra.id ? { ...c, adjuntos: { ...c.adjuntos, [kind]: info } } : c),

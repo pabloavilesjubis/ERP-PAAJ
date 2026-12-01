@@ -6,7 +6,6 @@ import { Field, Input, Select } from '@/components/ui/Field';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { Modal } from '@/components/ui/Modal';
 import { SectionHeader } from '@/components/ui/SectionHeader';
-import { isSupabaseConfigured } from '@/config/env';
 import { MONTHS } from '@/config/constants';
 import { displayDate, fmt, inPeriod, matchesPeriod, newId, num } from '@/lib/utils/format';
 import { ivaIncluidoToCredito } from '@/lib/utils/tax';
@@ -18,7 +17,7 @@ import { downloadReporte } from '@/lib/utils/anexo-consumidor-final';
 import { parseDteJson } from '@/lib/utils/dte-json-parser';
 import { ensureContribuyente } from '@/lib/utils/contribuyentes';
 import { describeDuplicate, findDuplicate } from '@/lib/utils/duplicates';
-import { deleteCompraPdf, openCompraPdf, uploadCompraPdf } from '@/lib/supabase/storage';
+import { abrirPdfCompra, subirAdjuntoCompra } from '@/lib/compras/adjuntos';
 import { useDataStore } from '@/stores/data.store';
 import { CompraArchivos } from './CompraArchivos';
 import { FseInvalidar, compraEsFseEmitida } from '@/features/facturacion/DteVentaAcciones';
@@ -226,7 +225,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
   const [editId, setEditId] = useState<string | null>(null);
   const [form, setForm] = useState<FormState>(emptyForm);
   const [pdfFile, setPdfFile] = useState<File | null>(null);
-  const [existingPdf, setExistingPdf] = useState<{ path: string; filename: string } | null>(null);
+  const [existingPdf, setExistingPdf] = useState<{ filename: string } | null>(null);
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [jsonImporting, setJsonImporting] = useState(false);
   const [jsonWarnings, setJsonWarnings] = useState<string[]>([]);
@@ -319,9 +318,8 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
     });
     setEditId(r.id);
     resetModalState();
-    if (m.pdfPath) {
-      setExistingPdf({ path: m.pdfPath, filename: m.pdfFilename ?? 'documento.pdf' });
-    }
+    // PDF ya guardado en el servidor con esta compra
+    if (r.adjuntos?.pdf) setExistingPdf({ filename: r.adjuntos.pdf.filename });
     setShowModal(true);
   }
 
@@ -418,23 +416,6 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
 
     const compraId = editId ?? newId();
 
-    // Si hay PDF nuevo seleccionado, subirlo a Storage primero
-    let pdfPath = existingPdf?.path;
-    let pdfFilename = existingPdf?.filename;
-    if (pdfFile && isSupabaseConfigured) {
-      try {
-        setUploadingPdf(true);
-        pdfPath = await uploadCompraPdf(compraId, pdfFile);
-        pdfFilename = pdfFile.name;
-      } catch (e) {
-        alert(`No se pudo subir el PDF: ${e instanceof Error ? e.message : 'error'}`);
-        setUploadingPdf(false);
-        setIsSaving(false);
-        return;
-      } finally {
-        setUploadingPdf(false);
-      }
-    }
 
     // Retención: si la marcaron pero no llenaron monto, calculamos 10% sobre la base.
     const baseGravada = num(form.monto) - num(form.ivaCredito || ivaIncluidoToCredito(num(form.monto)).toFixed(2));
@@ -490,8 +471,8 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
       isssRetenido: (form.aplicaRetencion && (form.retencionConcepto === '01' || form.retencionConcepto === '60'))
         ? (form.isssRetenido || undefined)
         : undefined,
-      pdfPath,
-      pdfFilename,
+      pdfPath: pm.pdfPath,
+      pdfFilename: pm.pdfFilename,
       // Lo que llega del buzón o de un estado de cuenta se conserva al editar
       ivaNoDeducible: pm.ivaNoDeducible,
       selloPendiente: form.selloRecibido ? undefined : pm.selloPendiente,
@@ -539,6 +520,18 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
           ? prev.compras.map(r => r.id === editId ? payload : r)
           : [...prev.compras, payload],
       }));
+      // El PDF elegido se sube al servidor con la compra ya guardada (necesita su id)
+      if (pdfFile) {
+        setUploadingPdf(true);
+        try {
+          const info = await subirAdjuntoCompra(compraId, 'pdf', pdfFile);
+          await patch(prev => ({ ...prev, compras: prev.compras.map(c => c.id === compraId ? { ...c, adjuntos: { ...c.adjuntos, pdf: info } } : c) }));
+        } catch (e) {
+          alert(`La compra se guardó, pero no se pudo subir el PDF: ${e instanceof Error ? e.message : 'error'}. Súbalo con «+ PDF» en la fila.`);
+        } finally {
+          setUploadingPdf(false);
+        }
+      }
       setShowModal(false);
     } finally {
       setIsSaving(false);
@@ -546,14 +539,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
   }
 
   async function del(id: string) {
-    // Si la compra tiene PDF adjunto, lo eliminamos de Storage. Lo hacemos
-    // best-effort: si falla por permisos o red, el row se borra igual.
-    const target = data.compras.find(r => r.id === id);
-    const pdfPath = target?.metadata?.pdfPath;
-    if (pdfPath && isSupabaseConfigured) {
-      try { await deleteCompraPdf(pdfPath); }
-      catch (e) { console.warn('[ERP] delete PDF (orphan ok):', e); }
-    }
+    // Los adjuntos (PDF/JSON) se borran en el servidor junto con la compra
     await setCollection('compras', data.compras.filter(r => r.id !== id));
   }
 
@@ -1141,8 +1127,8 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
             />
           </Field>
 
-          {/* Adjuntar PDF de respaldo */}
-          {isSupabaseConfigured && (
+          {/* Adjuntar PDF de respaldo (se guarda en el servidor con la compra) */}
+          {(
             <Field label="Adjuntar PDF de respaldo (opcional)">
               <div style={{ display: 'flex', gap: 'var(--s-2)', alignItems: 'center', flexWrap: 'wrap' }}>
                 <input
@@ -1174,7 +1160,7 @@ function MovimientosTab({ data, setCollection, patch, mode, month, year }: TabPr
                     <span style={{ fontSize: 'var(--text-sm)', color: 'var(--fg-2)' }}>
                       <Icon name="file-text" size={13} /> {existingPdf.filename}
                     </span>
-                    <Button size="sm" variant="secondary" onClick={() => openCompraPdf(existingPdf.path)}>
+                    <Button size="sm" variant="secondary" onClick={() => { if (editId) abrirPdfCompra(editId).catch(e => alert(e instanceof Error ? e.message : 'No se pudo abrir el PDF')); }}>
                       Ver actual
                     </Button>
                   </>
