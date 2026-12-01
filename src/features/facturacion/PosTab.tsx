@@ -26,6 +26,7 @@ import type { Compra, Contribuyente, Producto, VentaConsumidor, VentaContribuyen
 import { faltantesCcf } from '@/lib/dte/receptor-ccf';
 import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
 import { enviarDtePorCorreo } from '@/lib/dte/email';
+import { dteFromJws } from '@/lib/dte/jws';
 import { ActividadField } from '@/features/contribuyentes/ActividadField';
 
 type ClienteAddTipo = 'consumidor' | 'contribuyente';
@@ -343,9 +344,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       // Dispara modal post-emisión: ofrece imprimir ticket y enviar correo
       // sin tener que ir hasta DTEs Emitidos. Pre-llena con el JWS recién
       // firmado — extractPdfData saca emisor/items/totales del payload.
-      // Fecha local (El Salvador), no UTC: de noche toISOString ya es el día siguiente
-      const hoy = new Date();
-      const fecha = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
+      const fecha = fechaDelDte(res.documento);
       const pdfData = extractPdfData({
         tipo: tipoDte,
         codigoGeneracion: res.codigoGeneracion,
@@ -401,7 +400,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
     ncRelacionada?: string;
   }): Promise<void> {
     const { tipo, cliente, cart, totals, emitResult, documentoJws, ncRelacionada } = args;
-    const fecha = new Date().toISOString().slice(0, 10);
+    const fecha = fechaDelDte(documentoJws ?? emitResult.documento);
     const descripcion = cart.map(l => `${l.cantidad}× ${l.producto.nombre}`).join(' · ');
 
     if (tipo === 'fcf') {
@@ -1163,6 +1162,17 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       )}
     </div>
   );
+}
+
+/**
+ * Fecha de la venta = la fecha de emisión firmada en el DTE (la que registró el MH).
+ * Respaldo: fecha local de El Salvador (nunca UTC: de noche ya sería el día siguiente).
+ */
+function fechaDelDte(jws?: string | null): string {
+  const f = (dteFromJws(jws ?? undefined)?.identificacion as { fecEmi?: string } | undefined)?.fecEmi;
+  if (f && /^\d{4}-\d{2}-\d{2}$/.test(f)) return f;
+  const hoy = new Date();
+  return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}-${String(hoy.getDate()).padStart(2, '0')}`;
 }
 
 /* ─────────────────────── Modal Post-Emit ─────────────────────── */
