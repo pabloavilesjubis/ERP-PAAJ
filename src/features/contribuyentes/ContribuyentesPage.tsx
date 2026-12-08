@@ -77,7 +77,7 @@ export function ContribuyentesPage() {
   return (
     <div>
       <SectionHeader
-        title="Contribuyentes"
+        title="Clientes / Proveedores"
         description="Clientes y proveedores registrados"
         actions={
           <>
