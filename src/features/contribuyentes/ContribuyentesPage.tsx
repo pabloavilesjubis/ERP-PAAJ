@@ -53,9 +53,14 @@ export function ContribuyentesPage() {
   function openNew() { setForm({ ...empty }); setEditId(null); setShowModal(true); }
   function openEdit(c: Contribuyente) { setForm({ ...c }); setEditId(c.id); setShowModal(true); }
 
+  // Para crear/editar un contribuyente basta la razón social. Los datos que el
+  // CCF exige del receptor (NRC, actividad económica, descripción, dirección,
+  // correo, etc.) NO se piden aquí: se validan al EMITIR el CCF — ver
+  // receptorCcfFromContribuyente en payload.ts, que bloquea la emisión si falta
+  // algo. Así se puede registrar un cliente empresa que no necesita CCF. El
+  // banner de abajo y la badge "Incompleto para CCF" avisan qué queda pendiente.
   const faltan = esCliente(form.tipo) ? faltantesCcf(form) : [];
-  const puedeGuardar = !!form.nombre.trim() && !!form.nrc.trim() && faltan.length === 0;
-  const req = esCliente(form.tipo) ? ' *' : '';
+  const puedeGuardar = !!form.nombre.trim();
 
   async function save() {
     if (!puedeGuardar) return;
@@ -145,8 +150,8 @@ export function ContribuyentesPage() {
             <Field label="Nombre / Razón social *" fullWidth>
               <Input type="text" placeholder="Empresa o persona natural" value={form.nombre} onChange={e => setForm(p => ({ ...p, nombre: e.target.value }))} />
             </Field>
-            <Field label={`NIT${req}`}><Input type="text" placeholder="0614-000000-000-0" value={form.nit} onChange={e => setForm(p => ({ ...p, nit: e.target.value }))} /></Field>
-            <Field label="NRC *"><Input type="text" placeholder="123456-7" value={form.nrc} onChange={e => setForm(p => ({ ...p, nrc: e.target.value }))} /></Field>
+            <Field label="NIT"><Input type="text" placeholder="0614-000000-000-0" value={form.nit} onChange={e => setForm(p => ({ ...p, nit: e.target.value }))} /></Field>
+            <Field label="NRC"><Input type="text" placeholder="123456-7" value={form.nrc} onChange={e => setForm(p => ({ ...p, nrc: e.target.value }))} /></Field>
             <Field label="DUI (opcional, persona natural)">
               <Input type="text" placeholder="01234567-8" value={form.dui ?? ''} onChange={e => setForm(p => ({ ...p, dui: e.target.value }))} />
             </Field>
@@ -155,9 +160,9 @@ export function ContribuyentesPage() {
                 <option>Cliente</option><option>Proveedor</option><option>Ambos</option>
               </Select>
             </Field>
-            <ActividadField required={esCliente(form.tipo)} codigo={form.codActividad ?? ''} descripcion={form.giro ?? ''}
+            <ActividadField required={false} codigo={form.codActividad ?? ''} descripcion={form.giro ?? ''}
               onChange={(codActividad, giro) => setForm(p => ({ ...p, codActividad, giro }))} />
-            <Field label={`Departamento (CAT-012)${req}`}>
+            <Field label="Departamento (CAT-012)">
               <Select
                 value={form.departamento ?? ''}
                 onChange={e => {
@@ -176,7 +181,7 @@ export function ContribuyentesPage() {
                 ))}
               </Select>
             </Field>
-            <Field label={`Municipio (CAT-013)${req}`}>
+            <Field label="Municipio (CAT-013)">
               <Select
                 value={form.municipio ?? ''}
                 onChange={e => setForm(p => ({ ...p, municipio: e.target.value }))}
@@ -189,13 +194,15 @@ export function ContribuyentesPage() {
               </Select>
             </Field>
             <Field label="Teléfono"><Input type="text" placeholder="2234-5678" value={form.telefono ?? ''} onChange={e => setForm(p => ({ ...p, telefono: e.target.value }))} /></Field>
-            <Field label={`Correo electrónico${req}`}><Input type="email" placeholder="correo@empresa.com" value={form.email ?? ''} onChange={e => setForm(p => ({ ...p, email: e.target.value }))} /></Field>
-            <Field label={`Dirección (calle, colonia, número)${req}`} fullWidth>
+            <Field label="Correo electrónico"><Input type="email" placeholder="correo@empresa.com" value={form.email ?? ''} onChange={e => setForm(p => ({ ...p, email: e.target.value }))} /></Field>
+            <Field label="Dirección (calle, colonia, número)" fullWidth>
               <Input type="text" placeholder="Col. Escalón, Calle Los Almendros #15" value={form.direccion ?? ''} onChange={e => setForm(p => ({ ...p, direccion: e.target.value }))} />
             </Field>
           </div>
           {esCliente(form.tipo) && faltan.length > 0 && (
-            <div className="banner banner-warning">Para poder emitirle CCF falta: {faltan.join(', ')}.</div>
+            <div className="banner banner-warning">
+              Puedes guardarlo así. Si más adelante le emites un CCF, primero deberás completar: {faltan.join(', ')}.
+            </div>
           )}
         </Modal>
       )}
