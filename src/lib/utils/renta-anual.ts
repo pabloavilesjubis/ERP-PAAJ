@@ -8,6 +8,7 @@
 import { IVA_RATE, PAGO_CUENTA_RATE } from '@/config/constants';
 import type { Compra, VentaConsumidor, VentaContribuyente } from '@/types/domain';
 import { num } from './format';
+import { esPrefactura } from './vigentes';
 
 export interface Tramo { desde: number; tasa: number; sobreExceso: number; cuotaFija: number }
 
@@ -61,8 +62,8 @@ export function estimarRentaAnual(args: {
 }): RentaAnual {
   const y = String(args.year);
   const inYear = (f: string | undefined) => (f ?? '').startsWith(y);
-  const vc = args.ventasConsumidor.filter(r => inYear(r.fecha) && !anulado(r.metadata as { anulado?: boolean }));
-  const vt = args.ventasContribuyente.filter(r => inYear(r.fecha) && !anulado(r.metadata as { anulado?: boolean }));
+  const vc = args.ventasConsumidor.filter(r => inYear(r.fecha) && !esPrefactura(r) && !anulado(r.metadata as { anulado?: boolean }));
+  const vt = args.ventasContribuyente.filter(r => inYear(r.fecha) && !esPrefactura(r) && !anulado(r.metadata as { anulado?: boolean }));
   const cp = args.compras.filter(r => inYear(r.fecha) && !anulado(r.metadata));
 
   // Ingresos sin IVA: la factura de consumidor final lo trae incluido

@@ -36,6 +36,13 @@ export interface VentaConsumidorMetadata {
   /** Porción EXENTA de IVA de la venta (ítems marcados "Exento"), con IVA incl.
    *  como el resto del FCF. El anexo la lleva a la columna "Ventas exentas". */
   exento?: string;
+  /**
+   * PREFACTURA (borrador interno): si está presente, esta "venta" NO es un DTE
+   * emitido — quedó pendiente de transmitir al MH (sin sello). Guarda el carrito
+   * para poder promoverla luego a FCF/CCF y generar un PDF sin sello. Las
+   * prefacturas se excluyen de totales, anexos y listados de ventas reales.
+   */
+  prefactura?: PrefacturaSnapshot;
   source?: 'pos' | 'manual';
   /** Origen real del DTE — para reportes/conciliación. 'POS' = UI ERP · 'BEON' = API externa. */
   origen?: 'POS' | 'BEON' | 'API';
@@ -260,6 +267,29 @@ export interface Producto {
 }
 
 export type PrecioModo = 'mas_iva' | 'con_iva';
+
+/** Snapshot del carrito del POS para una prefactura (borrador sin emitir). */
+export interface PrefacturaLinea {
+  productoId: string;
+  codigo?: string;
+  nombre: string;
+  tipo: ProductoTipo;
+  uniMedida: number;
+  cantidad: number;
+  precioUnitario: number;
+  modo?: PrecioModo;
+  exento?: boolean;
+}
+
+export interface PrefacturaSnapshot {
+  /** Cliente seleccionado al crear la prefactura (puede ser null = consumidor). */
+  clienteId: string | null;
+  /** ISO de creación. */
+  createdAt: string;
+  /** Líneas del carrito tal cual (precio sin convertir; la convención se aplica
+   *  al promover según el tipo elegido FCF/CCF). */
+  lines: PrefacturaLinea[];
+}
 
 /* ──────────────────────── Correlativos DTE ──────────────────────── */
 

@@ -31,6 +31,9 @@ export interface PdfData {
   horaEmision?: string;
   ambiente: '00' | '01';                  // 00=test, 01=prod
   anulado: boolean;
+  /** Prefactura / borrador interno: aún no transmitido al MH (sin sello ni QR
+   *  válido). Dibuja marca de agua "PREFACTURA · SIN VALIDEZ FISCAL". */
+  borrador?: boolean;
   /** Versión del JSON (identificacion.version). */
   version?: number;
   /** Fecha/hora de procesamiento del MH, si se conoce. */
@@ -523,14 +526,17 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
     ry += 7.5;
   };
   if (data.anulado) badge('DOCUMENTO ANULADO', C.danger, [253, 236, 238], [235, 160, 168]);
-  if (data.ambiente === '00') badge('AMBIENTE DE PRUEBAS · SIN VALIDEZ TRIBUTARIA', C.warn, C.warnBg, C.warnLine);
+  if (data.borrador) badge('PREFACTURA · SIN VALIDEZ FISCAL · NO TRANSMITIDO AL MH', C.warn, C.warnBg, C.warnLine);
+  else if (data.ambiente === '00') badge('AMBIENTE DE PRUEBAS · SIN VALIDEZ TRIBUTARIA', C.warn, C.warnBg, C.warnLine);
   else badge('AMBIENTE DE PRODUCCIÓN', C.ok, C.okBg, C.okLine);
 
   y = Math.max(ly, ry) + 3;
 
   /* ── Identificación del DTE + QR ── */
   const qrSize = 25;
-  const qr = await QRCode.toDataURL(buildConsultaUrl(data), { width: 320, margin: 0, errorCorrectionLevel: 'M' });
+  // Una prefactura no tiene aún un DTE transmitido: el QR del MH no resolvería,
+  // así que no lo generamos (se dibuja un recuadro con la leyenda más abajo).
+  const qr = data.borrador ? null : await QRCode.toDataURL(buildConsultaUrl(data), { width: 320, margin: 0, errorCorrectionLevel: 'M' });
   const idPad = 4;
   const gridW = CW - qrSize - idPad * 3;
   const c1 = gridW * 0.36, c2 = gridW * 0.30;
@@ -559,9 +565,16 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
   const qx = W - M - idPad - qrSize, qy = y + 2.6;
   fill(C.white); draw(C.line, 0.25);
   doc.roundedRect(qx - 1.2, qy - 1.2, qrSize + 2.4, qrSize + 2.4, 1, 1, 'FD');
-  doc.addImage(qr, 'PNG', qx, qy, qrSize, qrSize);
-  font('normal', 5.2); color(C.muted);
-  doc.text('Verifique en el Ministerio de Hacienda', qx + qrSize / 2, qy + qrSize + 4, { align: 'center' });
+  if (qr) {
+    doc.addImage(qr, 'PNG', qx, qy, qrSize, qrSize);
+    font('normal', 5.2); color(C.muted);
+    doc.text('Verifique en el Ministerio de Hacienda', qx + qrSize / 2, qy + qrSize + 4, { align: 'center' });
+  } else {
+    font('bold', 6); color(C.warn);
+    doc.text('PREFACTURA', qx + qrSize / 2, qy + qrSize / 2 - 1, { align: 'center' });
+    font('normal', 4.6); color(C.muted);
+    doc.text(['Documento interno', 'sin sello del MH'], qx + qrSize / 2, qy + qrSize / 2 + 2.5, { align: 'center' });
+  }
   y += idH + 4;
 
   /* ── Emisor / Receptor (o sujeto excluido) ── */
@@ -944,6 +957,7 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
     }
   };
   if (data.anulado) watermark('ANULADO', C.danger, 0.1, 84);
+  else if (data.borrador) watermark('PREFACTURA', C.warn, 0.08, 70);
   else if (data.ambiente === '00') watermark('SIN VALIDEZ TRIBUTARIA', C.warn, 0.06, 44);
 
   /* ── Pie en todas las páginas ── */

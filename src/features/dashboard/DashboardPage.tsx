@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { vigentes, esVigente } from '@/lib/utils/vigentes';
+import { vigentes, esVigente, esPrefactura } from '@/lib/utils/vigentes';
 import { KpiCard } from '@/components/ui/KpiCard';
 import { Button } from '@/components/ui/Button';
 import { MONTHS } from '@/config/constants';
@@ -50,8 +50,8 @@ export function DashboardPage() {
   // Documentos invalidados del período: siguen listados pero no suman.
   const invalidadas = useMemo(() => {
     const inP = (f: string) => matchesPeriod(f, mode, month, year);
-    const vc = data.ventasConsumidor.filter(r => inP(r.fecha) && !esVigente(r));
-    const vt = data.ventasContribuyente.filter(r => inP(r.fecha) && !esVigente(r));
+    const vc = data.ventasConsumidor.filter(r => inP(r.fecha) && !esVigente(r) && !esPrefactura(r));
+    const vt = data.ventasContribuyente.filter(r => inP(r.fecha) && !esVigente(r) && !esPrefactura(r));
     return { count: vc.length + vt.length, monto: vc.reduce((s, r) => s + num(r.monto), 0) + vt.reduce((s, r) => s + num(r.gravado) + num(r.exento), 0) };
   }, [data, month, year, mode]);
 

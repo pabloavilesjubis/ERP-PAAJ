@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { vigentes } from '@/lib/utils/vigentes';
+import { vigentes, esPrefactura } from '@/lib/utils/vigentes';
 import { Icon } from '@/components/icons/Icon';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Field, Input, Select } from '@/components/ui/Field';
@@ -176,6 +176,7 @@ function FcfTab() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return data.ventasConsumidor
+      .filter(v => !esPrefactura(v))
       .filter(v => vendedor === 'all' || v.metadata?.autorizadoPor === vendedor)
       .filter(v => inDateRange(v.fecha, desde || undefined, hasta || undefined))
       .filter(v => !q

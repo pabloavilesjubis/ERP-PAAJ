@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { api } from '@/lib/api/client';
 import { Icon } from '@/components/icons/Icon';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -23,7 +24,10 @@ import {
 import {
   DteServiceError, emitDte, pingDteService, type DteEmitSuccess, type DteTipo,
 } from '@/lib/dte/client';
-import type { Compra, Contribuyente, Producto, VentaConsumidor, VentaContribuyente } from '@/types/domain';
+import type { Compra, Contribuyente, PrefacturaSnapshot, Producto, VentaConsumidor, VentaContribuyente } from '@/types/domain';
+import {
+  cartToPrefacturaLines, downloadPrefacturaPdf, emisorToPdf, prefacturaLinesToCart, type EmisorCompany,
+} from '@/lib/dte/prefactura';
 import { faltantesCcf } from '@/lib/dte/receptor-ccf';
 import { usesTenantDteApi } from '@/lib/dte/tenant-routing';
 import { enviarDtePorCorreo } from '@/lib/dte/email';
@@ -77,11 +81,22 @@ export interface NcContext {
   onCompleted?: () => void;
 }
 
-interface PosTabProps {
-  ncContext?: NcContext;
+/** Contexto para PROMOVER una prefactura guardada a emisión real (FCF/CCF). */
+export interface PrefacturaContext {
+  /** id de la venta-borrador en ventasConsumidor, para borrarla tras emitir. */
+  prefacturaId: string;
+  snapshot: PrefacturaSnapshot;
+  /** Tipo con el que el usuario decidió emitirla. */
+  tipo: 'fcf' | 'ccf';
+  onCompleted?: () => void;
 }
 
-export function PosTab({ ncContext }: PosTabProps = {}) {
+interface PosTabProps {
+  ncContext?: NcContext;
+  prefacturaContext?: PrefacturaContext;
+}
+
+export function PosTab({ ncContext, prefacturaContext }: PosTabProps = {}) {
   const productos = useDataStore(s => s.data.productos);
   const contribuyentes = useDataStore(s => s.data.contribuyentes);
   const patch = useDataStore(s => s.patch);
@@ -91,6 +106,12 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
   const [cart, setCart] = useState<CartLine[]>([]);
   const [tipoDte, setTipoDte] = useState<DteTipo>(ncContext ? 'nc' : 'fcf');
   const [clienteId, setClienteId] = useState<string>('');
+  // Modo prefactura: guarda el carrito como borrador SIN emitir ante Hacienda.
+  const [prefacturaMode, setPrefacturaMode] = useState(false);
+  // Si venimos a promover una prefactura, su id (para borrarla al emitir OK).
+  const [promotingPrefacturaId, setPromotingPrefacturaId] = useState<string | null>(null);
+  // Prefactura recién guardada (para ofrecer descargar su PDF sin sello).
+  const [prefacturaGuardada, setPrefacturaGuardada] = useState<{ snapshot: PrefacturaSnapshot; cliente: Contribuyente | null } | null>(null);
 
   // Próximo correlativo: SOLO display, leído del SoT (dte-service). NO se
   // predice localmente. Si el tipo no está sembrado, `correlativoState.seeded`
@@ -136,6 +157,19 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
       if (match) setClienteId(match.id);
     }
   }, [ncContext, contribuyentes]);
+
+  // Promover una prefactura: carga su carrito y cliente, fija el tipo elegido y
+  // recuerda su id para borrar el borrador cuando la emisión real salga bien.
+  useEffect(() => {
+    if (!prefacturaContext) return;
+    setPrefacturaMode(false);
+    setCart(prefacturaLinesToCart(prefacturaContext.snapshot.lines));
+    setTipoDte(prefacturaContext.tipo);
+    setPromotingPrefacturaId(prefacturaContext.prefacturaId);
+    setClienteId(prefacturaContext.snapshot.clienteId ?? '');
+    setResult(null);
+    setError(null);
+  }, [prefacturaContext]);
 
   const productosActivos = useMemo(
     () => productos.filter(p => p.activo),
@@ -375,6 +409,14 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
 
       // Si era NC, notifica al padre para limpiar el context
       if (tipoDte === 'nc') ncContext?.onCompleted?.();
+
+      // Si promovimos una prefactura, borramos el borrador ya emitido.
+      if (promotingPrefacturaId) {
+        const pid = promotingPrefacturaId;
+        await patch(prev => ({ ...prev, ventasConsumidor: prev.ventasConsumidor.filter(v => v.id !== pid) }));
+        setPromotingPrefacturaId(null);
+        prefacturaContext?.onCompleted?.();
+      }
     } catch (e) {
       if (e instanceof DteServiceError) {
         const obs = (e.details?.failures as Array<{ message: string; path: string }> | undefined)
@@ -389,6 +431,37 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
     } finally {
       setEmitting(false);
     }
+  }
+
+  /**
+   * Guarda el carrito como PREFACTURA (borrador): NO llama a Hacienda, no reserva
+   * correlativo ni envía correo. Se almacena como venta con metadata.prefactura y
+   * aparece en «Ventas pendientes de emitir».
+   */
+  async function guardarPrefactura() {
+    if (cart.length === 0) return;
+    setError(null);
+    const clienteSel = contribuyentes.find(c => c.id === clienteId) ?? null;
+    const snapshot: PrefacturaSnapshot = {
+      clienteId: clienteId || null,
+      createdAt: new Date().toISOString(),
+      lines: cartToPrefacturaLines(cart),
+    };
+    // Total de referencia (convención FCF, IVA incluido) solo para el listado.
+    const totalPreview = calcCartTotals(lineasParaDte(cart, 'fcf'), 'fcf').total;
+    const venta: VentaConsumidor = {
+      id: newId(),
+      fecha: new Date().toISOString().slice(0, 10),
+      descripcion: 'PREFACTURA: ' + cart.map(l => `${l.cantidad}× ${l.producto.nombre}`).join(' · '),
+      monto: totalPreview.toFixed(2),
+      notas: '',
+      metadata: { source: 'pos', prefactura: snapshot },
+    };
+    await patch(prev => ({ ...prev, ventasConsumidor: [...prev.ventasConsumidor, venta] }));
+    setPrefacturaGuardada({ snapshot, cliente: clienteSel });
+    setResult(null);
+    setCart([]);
+    setClienteId('');
   }
 
   async function persistVenta(args: {
@@ -651,36 +724,62 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
               NC — Nota de Crédito
             </div>
           ) : (
-            <div role="radiogroup" aria-label="Tipo de documento" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4, background: 'var(--surface-3)', borderRadius: 12, padding: 4 }}>
-              {(['fcf', 'ccf', 'fse'] as DteTipo[]).map(t => (
-                <button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={tipoDte === t}
-                  onClick={() => { setTipoDte(t); setResult(null); setError(null); }}
-                  style={{
-                    minHeight: 44,
-                    border: 0,
-                    borderRadius: 9,
-                    background: tipoDte === t ? 'var(--surface-1)' : 'transparent',
-                    color: tipoDte === t ? 'var(--fg-1)' : 'var(--fg-3)',
-                    boxShadow: tipoDte === t ? '0 1px 3px rgba(14,23,38,.12)' : 'none',
-                    cursor: 'pointer', fontFamily: 'inherit',
-                    display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
-                  }}
-                >
-                  <span style={{ fontSize: 13, fontWeight: 700 }}>{t.toUpperCase()}</span>
-                  <span style={{ fontSize: 10 }}>{t === 'fcf' ? 'Consumidor' : t === 'ccf' ? 'Crédito fiscal' : 'Sujeto excluido'}</span>
-                </button>
-              ))}
+            <div role="radiogroup" aria-label="Tipo de documento" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4, background: 'var(--surface-3)', borderRadius: 12, padding: 4 }}>
+              {(['fcf', 'ccf', 'fse'] as DteTipo[]).map(t => {
+                const activo = !prefacturaMode && tipoDte === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={activo}
+                    onClick={() => { setPrefacturaMode(false); setTipoDte(t); setResult(null); setError(null); }}
+                    style={{
+                      minHeight: 44,
+                      border: 0,
+                      borderRadius: 9,
+                      background: activo ? 'var(--surface-1)' : 'transparent',
+                      color: activo ? 'var(--fg-1)' : 'var(--fg-3)',
+                      boxShadow: activo ? '0 1px 3px rgba(14,23,38,.12)' : 'none',
+                      cursor: 'pointer', fontFamily: 'inherit',
+                      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
+                    }}
+                  >
+                    <span style={{ fontSize: 13, fontWeight: 700 }}>{t.toUpperCase()}</span>
+                    <span style={{ fontSize: 10 }}>{t === 'fcf' ? 'Consumidor' : t === 'ccf' ? 'Crédito fiscal' : 'Sujeto excluido'}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                role="radio"
+                aria-checked={prefacturaMode}
+                onClick={() => { setPrefacturaMode(true); setResult(null); setError(null); }}
+                style={{
+                  minHeight: 44,
+                  border: 0,
+                  borderRadius: 9,
+                  background: prefacturaMode ? 'var(--surface-1)' : 'transparent',
+                  color: prefacturaMode ? 'var(--fg-1)' : 'var(--fg-3)',
+                  boxShadow: prefacturaMode ? '0 1px 3px rgba(14,23,38,.12)' : 'none',
+                  cursor: 'pointer', fontFamily: 'inherit',
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1,
+                }}
+              >
+                <span style={{ fontSize: 13, fontWeight: 700 }}>Prefactura</span>
+                <span style={{ fontSize: 10 }}>Sin emitir</span>
+              </button>
             </div>
           )}
           <div style={{ fontSize: 'var(--text-xs)', color: 'var(--fg-3)', marginTop: 4 }}>
-            {tipoDte === 'fcf' && 'Factura Consumidor — IVA incluido en el precio'}
-            {tipoDte === 'ccf' && 'Crédito Fiscal — IVA se suma al precio'}
-            {tipoDte === 'fse' && 'Sujeto Excluido — sin IVA (compra a no contribuyente)'}
-            {tipoDte === 'nc' && 'Crédito al cliente — ajusta el CCF original'}
+            {prefacturaMode
+              ? 'Prefactura — borrador interno: NO se transmite al MH (sin sello). Queda en «Ventas pendientes» para emitirla luego como FCF o CCF.'
+              : <>
+                {tipoDte === 'fcf' && 'Factura Consumidor — IVA incluido en el precio'}
+                {tipoDte === 'ccf' && 'Crédito Fiscal — IVA se suma al precio'}
+                {tipoDte === 'fse' && 'Sujeto Excluido — sin IVA (compra a no contribuyente)'}
+                {tipoDte === 'nc' && 'Crédito al cliente — ajusta el CCF original'}
+              </>}
           </div>
         </div>
 
@@ -888,15 +987,45 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
         )}
 
         <Button
-          onClick={emit}
-          disabled={!canEmit}
-          leading={<Icon name="upload" size={15} />}
+          onClick={prefacturaMode ? guardarPrefactura : emit}
+          disabled={prefacturaMode ? cart.length === 0 : !canEmit}
+          leading={<Icon name={prefacturaMode ? 'file-text' : 'upload'} size={15} />}
           style={{ width: '100%', justifyContent: 'center' }}
         >
-          {emitting
-            ? 'Emitiendo…'
-            : `Emitir ${{ fcf: 'Factura Consumidor (FCF)', ccf: 'Crédito Fiscal (CCF)', fse: 'Sujeto Excluido (FSE)', nc: 'Nota de Crédito (NC)' }[tipoDte] ?? tipoDte.toUpperCase()} · ${fmt(totals.total)}`}
+          {prefacturaMode
+            ? `Guardar prefactura · ${fmt(totals.total)}`
+            : emitting
+              ? 'Emitiendo…'
+              : `Emitir ${{ fcf: 'Factura Consumidor (FCF)', ccf: 'Crédito Fiscal (CCF)', fse: 'Sujeto Excluido (FSE)', nc: 'Nota de Crédito (NC)' }[tipoDte] ?? tipoDte.toUpperCase()} · ${fmt(totals.total)}`}
         </Button>
+
+        {prefacturaGuardada && (
+          <div className="banner banner-success" style={{ fontSize: 'var(--text-xs)', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'flex-start' }}>
+            <div><Icon name="check" size={14} /> Prefactura guardada en <strong>Ventas pendientes de emitir</strong>. No se transmitió al MH.</div>
+            <Button
+              size="sm"
+              variant="secondary"
+              leading={<Icon name="download" size={13} />}
+              onClick={async () => {
+                try {
+                  const company = await api.get<{ emisor: EmisorCompany | null }>('/v2/company');
+                  const cli = prefacturaGuardada.cliente;
+                  await downloadPrefacturaPdf({
+                    tipo: cli?.nrc?.trim() ? 'ccf' : 'fcf',
+                    snapshot: prefacturaGuardada.snapshot,
+                    cliente: cli,
+                    emisor: emisorToPdf(company.emisor),
+                    fecha: new Date().toISOString().slice(0, 10),
+                  });
+                } catch (e) {
+                  setError({ message: e instanceof Error ? e.message : 'No se pudo generar el PDF' });
+                }
+              }}
+            >
+              Descargar PDF (sin sello)
+            </Button>
+          </div>
+        )}
 
         {/* Estado dte-service */}
         <div style={{
