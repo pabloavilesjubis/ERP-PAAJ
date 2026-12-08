@@ -48,9 +48,11 @@ export function buildCcf(cfg: Config, input: CcfInput): DteCCF {
   const subTotalVentas = round2(totalGravada + totalExenta + totalNoSuj);
   const ivaTotal = round2(totalGravada * IVA_RATE);
 
-  const tributos: TributoLine[] = [
-    { codigo: '20', descripcion: 'Impuesto al Valor Agregado 13%', valor: ivaTotal },
-  ];
+  // Si no hay ventas gravadas (todo exento), el CCF no lleva tributo IVA: el
+  // schema acepta resumen.tributos = null y el MH rechaza un IVA con valor 0.
+  const tributos: TributoLine[] | null = ivaTotal > 0
+    ? [{ codigo: '20', descripcion: 'Impuesto al Valor Agregado 13%', valor: ivaTotal }]
+    : null;
 
   const ivaPerci1 = round2(input.ivaPerci1 ?? 0);
   const ivaRete1 = round2(input.ivaRete1 ?? 0);

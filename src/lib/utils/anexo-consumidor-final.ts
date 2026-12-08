@@ -87,6 +87,11 @@ export function buildAnexoConsumidorFinal(opts: AnexoBuildOptions): AnexoBuildRe
   const lines = exportable.map(v => {
     const m = v.metadata!;
     const total = fmt2(v.monto);
+    // Clasificación de ventas: la porción exenta (ítems marcados "Exento de IVA")
+    // va a la columna 11 (Ventas exentas); el resto, a la 14 (Ventas gravadas).
+    const montoExento = num(m.exento ?? 0);
+    const exenta = fmt2(montoExento);
+    const gravada = fmt2(num(v.monto) - montoExento);
     const fields = [
       ddmmyyyy(v.fecha),
       '4',
@@ -98,10 +103,10 @@ export function buildAnexoConsumidorFinal(opts: AnexoBuildOptions): AnexoBuildRe
       stripDashes(m.codigoGeneracion ?? ''),
       stripDashes(m.codigoGeneracion ?? ''),
       '',
+      exenta,          // 11 — Ventas exentas
       '0.00',
       '0.00',
-      '0.00',
-      total,
+      gravada,         // 14 — Ventas gravadas (con IVA)
       '0.00',
       '0.00',
       '0.00',

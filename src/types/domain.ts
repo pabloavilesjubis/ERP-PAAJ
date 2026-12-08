@@ -33,6 +33,9 @@ export interface VentaConsumidorMetadata {
   numeroDocumento?: string;
   subtotal?: string;
   iva?: string;
+  /** Porción EXENTA de IVA de la venta (ítems marcados "Exento"), con IVA incl.
+   *  como el resto del FCF. El anexo la lleva a la columna "Ventas exentas". */
+  exento?: string;
   source?: 'pos' | 'manual';
   /** Origen real del DTE — para reportes/conciliación. 'POS' = UI ERP · 'BEON' = API externa. */
   origen?: 'POS' | 'BEON' | 'API';
@@ -248,6 +251,12 @@ export interface Producto {
    * (factura de consumidor con IVA incluido, CCF sin IVA).
    */
   precioModo?: PrecioModo;
+  /**
+   * Operación EXENTA de IVA. Si es true, al facturar el monto viaja como
+   * `ventaExenta` del DTE (no `ventaGravada`), NO se le aplica el 13 % y el ítem
+   * no lleva el tributo IVA. Default/undefined = gravado con IVA (lo normal).
+   */
+  exento?: boolean;
 }
 
 export type PrecioModo = 'mas_iva' | 'con_iva';

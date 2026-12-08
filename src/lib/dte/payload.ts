@@ -29,6 +29,8 @@ export interface CartLine {
  */
 export function lineasParaDte(lines: CartLine[], tipo: DteTipo): CartLine[] {
   return lines.map(l => {
+    // Un ítem exento no tiene IVA: no hay conversión de precio que aplicar.
+    if (l.producto.exento) return l;
     if (!l.modo || tipo === 'fse') return l;
     if (tipo === 'fcf' && l.modo === 'mas_iva') return { ...l, precioUnitario: round2(l.precioUnitario * (1 + IVA_RATE)) };
     if (tipo !== 'fcf' && l.modo === 'con_iva') return { ...l, precioUnitario: round2(l.precioUnitario / (1 + IVA_RATE)) };
@@ -40,25 +42,32 @@ const IVA_RATE = 0.13;
 
 /** Cálculo de totales del carrito. */
 export function calcCartTotals(lines: CartLine[], tipo: DteTipo): {
-  subtotal: number;       // suma de precio × cantidad (en la convención del tipo)
-  iva: number;            // IVA aplicable (implícito en FCF, agregado en CCF/NC)
+  subtotal: number;       // gravado + exento (en la convención del tipo)
+  iva: number;            // IVA aplicable SOLO sobre lo gravado (implícito en FCF, agregado en CCF/NC)
   total: number;          // monto a pagar
+  gravado: number;        // base gravada
+  exento: number;         // base exenta (ítems marcados "Exento de IVA")
+  noSuj: number;          // base no sujeta (hoy siempre 0; reservado)
 } {
-  const subtotalLineas = lines.reduce(
-    (s, l) => s + round2(l.precioUnitario * l.cantidad),
-    0,
-  );
+  const lineTotal = (l: CartLine) => round2(l.precioUnitario * l.cantidad);
+  // La FSE (sujeto excluido) no distingue exento: todo es "compra".
+  const esExento = (l: CartLine) => tipo !== 'fse' && !!l.producto.exento;
+  const gravado = round2(lines.filter(l => !esExento(l)).reduce((s, l) => s + lineTotal(l), 0));
+  const exento = round2(lines.filter(l => esExento(l)).reduce((s, l) => s + lineTotal(l), 0));
+  const subtotal = round2(gravado + exento);
+  const noSuj = 0;
+
   if (tipo === 'fcf') {
-    // FCF: precios CON IVA — el IVA es implícito.
-    const iva = round2((subtotalLineas * IVA_RATE) / (1 + IVA_RATE));
-    return { subtotal: subtotalLineas, iva, total: subtotalLineas };
+    // FCF: precios CON IVA — el IVA (solo sobre lo gravado) es implícito.
+    const iva = round2((gravado * IVA_RATE) / (1 + IVA_RATE));
+    return { subtotal, iva, total: subtotal, gravado, exento, noSuj };
   }
   if (tipo === 'fse') {
-    return { subtotal: subtotalLineas, iva: 0, total: subtotalLineas };
+    return { subtotal, iva: 0, total: subtotal, gravado, exento, noSuj };
   }
-  // CCF / NC: precios SIN IVA — se suma 13% al final.
-  const iva = round2(subtotalLineas * IVA_RATE);
-  return { subtotal: subtotalLineas, iva, total: round2(subtotalLineas + iva) };
+  // CCF / NC: precios SIN IVA — se suma 13% solo a lo gravado.
+  const iva = round2(gravado * IVA_RATE);
+  return { subtotal, iva, total: round2(subtotal + iva), gravado, exento, noSuj };
 }
 
 /* ─────────────────────── Builders por tipo de DTE ─────────────────────── */
@@ -74,8 +83,9 @@ export function buildFcfData(args: {
   receptor?: Contribuyente | null;
 }): Record<string, unknown> {
   const items = args.lines.map(l => {
-    const precioConIva = round2(l.precioUnitario);
-    const ventaGravada = round2(precioConIva * l.cantidad);
+    const precioUni = round2(l.precioUnitario);
+    const monto = round2(precioUni * l.cantidad);
+    const exento = !!l.producto.exento;
     return {
       tipoItem: l.producto.tipo === 'servicio' ? 2 : 1,
       cantidad: l.cantidad,
@@ -84,11 +94,11 @@ export function buildFcfData(args: {
       numeroDocumento: null,
       uniMedida: l.producto.uniMedida,
       descripcion: l.producto.nombre,
-      precioUni: precioConIva,
+      precioUni,
       montoDescu: 0,
       ventaNoSuj: 0,
-      ventaExenta: 0,
-      ventaGravada,
+      ventaExenta: exento ? monto : 0,
+      ventaGravada: exento ? 0 : monto,
       tributos: null,
       psv: 0,
       noGravado: 0,
@@ -113,7 +123,8 @@ export function buildCcfData(args: {
 }): Record<string, unknown> {
   const items = args.lines.map(l => {
     const precioSinIva = round2(l.precioUnitario);
-    const ventaGravada = round2(precioSinIva * l.cantidad);
+    const monto = round2(precioSinIva * l.cantidad);
+    const exento = !!l.producto.exento;
     return {
       tipoItem: l.producto.tipo === 'servicio' ? 2 : 1,
       cantidad: l.cantidad,
@@ -125,9 +136,11 @@ export function buildCcfData(args: {
       precioUni: precioSinIva,
       montoDescu: 0,
       ventaNoSuj: 0,
-      ventaExenta: 0,
-      ventaGravada,
-      tributos: ['20'],          // IVA 13%
+      ventaExenta: exento ? monto : 0,
+      ventaGravada: exento ? 0 : monto,
+      // Un ítem exento NO lleva tributo IVA (el schema exige tributos=null si
+      // ventaGravada=0; y array con IVA '20' si es gravado).
+      tributos: exento ? null : ['20'],
       psv: 0,
       noGravado: 0,
     };

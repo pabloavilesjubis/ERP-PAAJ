@@ -18,6 +18,7 @@ interface FormState {
   codActividad: string;
   activo: boolean;
   precioModo: '' | 'mas_iva' | 'con_iva';
+  exento: boolean;
 }
 
 const emptyForm: FormState = {
@@ -30,6 +31,7 @@ const emptyForm: FormState = {
   codActividad: '',
   activo: true,
   precioModo: 'mas_iva',
+  exento: false,
 };
 
 const TIPO_OPTIONS = [
@@ -81,6 +83,7 @@ export function ProductosTab() {
       codActividad: p.codActividad ?? '',
       activo: p.activo,
       precioModo: p.precioModo ?? '',
+      exento: p.exento ?? false,
     });
     setEditId(p.id);
     setShowModal(true);
@@ -99,6 +102,7 @@ export function ProductosTab() {
       codActividad: form.codActividad.trim() || undefined,
       activo: form.activo,
       precioModo: form.precioModo || undefined,
+      exento: form.exento || undefined,
     };
     const next = editId
       ? productos.map(p => p.id === editId ? payload : p)
@@ -175,6 +179,11 @@ export function ProductosTab() {
                     }}>
                       {p.tipo === 'servicio' ? 'Servicio' : 'Bien'}
                     </span>
+                    {p.exento && (
+                      <div style={{ fontSize: 'var(--text-xs)', color: 'var(--warning-text, var(--fg-3))', marginTop: 2 }}>
+                        Exento IVA
+                      </div>
+                    )}
                   </td>
                   <td className="num">
                     <strong>{fmt(p.precioUnitario)}</strong>
@@ -248,7 +257,7 @@ export function ProductosTab() {
               />
             </Field>
             <Field label="El precio es">
-              <Select value={form.precioModo} onChange={e => setForm(p => ({ ...p, precioModo: e.target.value as FormState['precioModo'] }))}>
+              <Select value={form.precioModo} disabled={form.exento} onChange={e => setForm(p => ({ ...p, precioModo: e.target.value as FormState['precioModo'] }))}>
                 <option value="mas_iva">Más IVA (se le suma el 13 %)</option>
                 <option value="con_iva">Con IVA incluido</option>
                 <option value="">Según el documento (factura con IVA, CCF sin IVA)</option>
@@ -280,6 +289,21 @@ export function ProductosTab() {
               </label>
             </Field>
           </div>
+          <Field label="IVA">
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)' }}>
+              <input
+                type="checkbox"
+                checked={form.exento}
+                onChange={e => setForm(p => ({ ...p, exento: e.target.checked }))}
+              />
+              Exento de IVA (no se le aplica el 13 %)
+            </label>
+            {form.exento && (
+              <div className="muted" style={{ fontSize: 'var(--text-xs)', marginTop: 4 }}>
+                Al facturarlo, el monto aparece en la columna «Ventas exentas» del DTE; no suma IVA.
+              </div>
+            )}
+          </Field>
         </Modal>
       )}
     </div>

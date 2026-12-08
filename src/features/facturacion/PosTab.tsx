@@ -395,7 +395,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
     tipo: DteTipo;
     cliente: Contribuyente | null;
     cart: CartLine[];
-    totals: { subtotal: number; iva: number; total: number };
+    totals: ReturnType<typeof calcCartTotals>;
     emitResult: DteEmitSuccess;
     documentoJws?: string;
     ncRelacionada?: string;
@@ -421,6 +421,7 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
           cliente: cliente?.nombre,
           subtotal: (totals.total - totals.iva).toFixed(2),
           iva: totals.iva.toFixed(2),
+          exento: totals.exento.toFixed(2),
           documentoJws,
         },
       };
@@ -439,8 +440,8 @@ export function PosTab({ ncContext }: PosTabProps = {}) {
           : descripcion,
         // NC: el monto representa CRÉDITO al cliente — se reflejará como
         // negativo en los reportes mensuales si filtramos por tipoDocumento.
-        gravado: totals.subtotal.toFixed(2),
-        exento: '0.00',
+        gravado: totals.gravado.toFixed(2),
+        exento: totals.exento.toFixed(2),
         notas: '',
         metadata: {
           source: 'manual',

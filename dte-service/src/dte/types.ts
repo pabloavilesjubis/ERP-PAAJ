@@ -207,7 +207,7 @@ export interface ResumenCCF {
   descuGravada: number;
   porcentajeDescuento: number;
   totalDescu: number;
-  tributos: TributoLine[];          // OBLIGATORIO en CCF (al menos IVA 13%)
+  tributos: TributoLine[] | null;   // IVA 13% cuando hay ventas gravadas; null si todo es exento
   subTotal: number;
   ivaPerci1: number;
   ivaRete1: number;
