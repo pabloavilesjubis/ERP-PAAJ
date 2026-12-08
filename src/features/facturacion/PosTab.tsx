@@ -882,7 +882,18 @@ export function PosTab({ ncContext, prefacturaContext }: PosTabProps = {}) {
                     onBlur={() => updateLine(l.producto.id, { precioTexto: undefined })}
                     style={{ width: 80, padding: '2px 6px', fontSize: 'var(--text-xs)', border: '1px solid var(--border)', borderRadius: 4 }}
                   />
-                  {tipoDte !== 'fse' && (
+                  {l.producto.exento ? (
+                    <span
+                      title="Servicio exento de IVA: se cobra el valor neto, sin el 13 %."
+                      style={{
+                        padding: '2px 8px', fontSize: 'var(--text-xs)', fontWeight: 600,
+                        borderRadius: 'var(--r-pill)', background: 'var(--warning-bg, var(--surface-3))',
+                        color: 'var(--warning-text, var(--fg-2))', whiteSpace: 'nowrap',
+                      }}
+                    >
+                      Exento de IVA
+                    </span>
+                  ) : tipoDte !== 'fse' && (
                     <select
                       aria-label={`IVA de ${l.producto.nombre}`}
                       value={l.modo ?? (tipoDte === 'fcf' ? 'con_iva' : 'mas_iva')}
@@ -911,7 +922,7 @@ export function PosTab({ ncContext, prefacturaContext }: PosTabProps = {}) {
             </span>
             <span>{fmt(totals.subtotal)}</span>
           </div>
-          {tipoDte !== 'fse' && (
+          {tipoDte !== 'fse' && totals.iva > 0 && (
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span style={{ color: 'var(--fg-3)' }}>
                 {tipoDte === 'fcf' ? 'IVA (implícito)' : 'IVA 13%'}
@@ -919,6 +930,12 @@ export function PosTab({ ncContext, prefacturaContext }: PosTabProps = {}) {
               <span style={{ color: tipoDte === 'fcf' ? 'var(--fg-3)' : 'var(--success-text)' }}>
                 {fmt(totals.iva)}
               </span>
+            </div>
+          )}
+          {totals.exento > 0 && (
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+              <span style={{ color: 'var(--fg-3)' }}>Exento de IVA</span>
+              <span>{fmt(totals.exento)}</span>
             </div>
           )}
           <div style={{

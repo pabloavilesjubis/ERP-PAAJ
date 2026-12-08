@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PrefacturaSnapshot } from '@/types/domain';
 import { buildPrefacturaPdfData, cartToPrefacturaLines, emisorToPdf, prefacturaLinesToCart } from './prefactura';
-import type { CartLine } from './payload';
 
 const emisor = emisorToPdf({ emisor_nombre: 'MI EMPRESA SA', mh_nit: '0614-000000-000-0', emisor_nrc: '123456-7', emisor_email: 'e@e.com' });
 

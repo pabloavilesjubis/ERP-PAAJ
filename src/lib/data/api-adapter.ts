@@ -42,7 +42,7 @@ interface ApiRowContribuyente {
 interface ApiRowProducto {
   id: number; codigo: string | null; nombre: string; tipo: 'producto' | 'servicio';
   precio_unitario: string; uni_medida: number;
-  metadata?: { descripcion?: string; codActividad?: string; precioModo?: string; activo?: boolean } | null;
+  metadata?: { descripcion?: string; codActividad?: string; precioModo?: string; activo?: boolean; exento?: boolean } | null;
 }
 interface ApiRowCorrelativo {
   tipo_dte: '01' | '03' | '05' | '14'; ultimo_consumido: number;
@@ -153,6 +153,7 @@ export class ApiAdapter implements DataAdapter {
         codActividad: p.metadata?.codActividad ?? undefined,
         precioModo: p.metadata?.precioModo === 'mas_iva' || p.metadata?.precioModo === 'con_iva' ? p.metadata.precioModo : undefined,
         activo: p.metadata?.activo !== false,
+        exento: p.metadata?.exento === true ? true : undefined,
       };
     });
 
@@ -349,11 +350,12 @@ export class ApiAdapter implements DataAdapter {
       metadata: {
         // Lo que ya tenía el producto en el servidor se conserva; estos campos se reemplazan
         ...Object.fromEntries(Object.entries(this.prodMeta.get(p.id) ?? {})
-          .filter(([k]) => !['descripcion', 'codActividad', 'precioModo', 'activo'].includes(k))),
+          .filter(([k]) => !['descripcion', 'codActividad', 'precioModo', 'activo', 'exento'].includes(k))),
         ...(p.descripcion ? { descripcion: p.descripcion } : {}),
         ...(p.codActividad ? { codActividad: p.codActividad } : {}),
         ...(p.precioModo ? { precioModo: p.precioModo } : {}),
         ...(p.activo === false ? { activo: false } : {}),
+        ...(p.exento ? { exento: true } : {}),
       },
     };
   }
