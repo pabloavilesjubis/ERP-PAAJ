@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeTaxSummary } from './tax';
+import { desgloseFcf, computeTaxSummary } from './tax';
 import { clienteRetieneRenta, retencionRentaDe } from './retencion-clientes';
 import type { VentaConsumidor, VentaContribuyente } from '@/types/domain';
 
@@ -38,5 +38,53 @@ describe('retención de renta del cliente', () => {
   it('si su último CCF no la tuvo, no se aplica', () => {
     const hist = [vt('100.00', { retencionRenta: '10.00' }, '2026-08-01'), vt('100.00', {}, '2026-10-01')];
     expect(clienteRetieneRenta(hist, { nit: '06140101000000' })).toBe(false);
+  });
+});
+
+describe('desgloseFcf — ventas exentas no generan IVA', () => {
+  const base = { id: 'x', fecha: '2026-12-08', descripcion: 'v' };
+
+  it('FCF 100 % exenta (metadata.exento) → IVA 0, todo exento', () => {
+    const d = desgloseFcf({ ...base, monto: '10600.00', metadata: { iva: '0.00', exento: '10600.00', subtotal: '10600.00' } });
+    expect(d).toEqual({ total: 10600, exento: 10600, gravado: 0, iva: 0 });
+  });
+
+  it('DTE sincronizado viejo sin exento pero con iva = 0 → todo exento', () => {
+    const d = desgloseFcf({ ...base, monto: '10600.00', metadata: { iva: '0.00', subtotal: '10600.00' } });
+    expect(d.iva).toBe(0);
+    expect(d.exento).toBe(10600);
+  });
+
+  it('FCF mixta: 113 gravado (13 IVA) + 50 exento', () => {
+    const d = desgloseFcf({ ...base, monto: '163.00', metadata: { iva: '13.00', exento: '50.00' } });
+    expect(d).toEqual({ total: 163, exento: 50, gravado: 100, iva: 13 });
+    // y sin metadata.exento se deduce del IVA
+    const d2 = desgloseFcf({ ...base, monto: '163.00', metadata: { iva: '13.00' } });
+    expect(d2.exento).toBe(50);
+    expect(d2.gravado).toBe(100);
+  });
+
+  it('venta manual sin datos del DTE → todo gravado con IVA incluido', () => {
+    const d = desgloseFcf({ ...base, monto: '113.00' });
+    expect(d).toEqual({ total: 113, exento: 0, gravado: 100, iva: 13 });
+  });
+
+  it('centavos de redondeo del IVA no se vuelven venta exenta', () => {
+    const d = desgloseFcf({ ...base, monto: '10.00', metadata: { iva: '1.15' } });
+    expect(d.exento).toBe(0);
+  });
+
+  it('declaración: una FCF exenta no suma IVA débito', () => {
+    const s = computeTaxSummary({
+      ventasConsumidor: [
+        { ...base, monto: '10600.00', metadata: { iva: '0.00', exento: '10600.00' } },
+        { ...base, id: 'y', monto: '113.00', metadata: { iva: '13.00', exento: '0.00' } },
+      ],
+      ventasContribuyente: [], compras: [], month: 11, year: 2026,
+    });
+    expect(s.ivaDebito).toBeCloseTo(13, 2);
+    expect(s.totalVentasConsumidorExento).toBeCloseTo(10600, 2);
+    expect(s.totalVentasConsumidorGravado).toBeCloseTo(100, 2);
+    expect(s.totalVentasConsumidor).toBeCloseTo(10700, 2);
   });
 });

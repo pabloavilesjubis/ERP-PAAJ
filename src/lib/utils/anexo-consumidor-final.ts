@@ -1,4 +1,5 @@
 import { inPeriod, newId, num } from './format';
+import { desgloseFcf } from './tax';
 import { vigentes } from '@/lib/utils/vigentes';
 import type { ReporteGenerado, VentaConsumidor } from '@/types/domain';
 
@@ -89,7 +90,8 @@ export function buildAnexoConsumidorFinal(opts: AnexoBuildOptions): AnexoBuildRe
     const total = fmt2(v.monto);
     // Clasificación de ventas: la porción exenta (ítems marcados "Exento de IVA")
     // va a la columna 11 (Ventas exentas); el resto, a la 14 (Ventas gravadas).
-    const montoExento = num(m.exento ?? 0);
+    // desgloseFcf también reconoce la parte exenta de DTE sincronizados sin metadata.exento
+    const montoExento = desgloseFcf(v).exento;
     const exenta = fmt2(montoExento);
     const gravada = fmt2(num(v.monto) - montoExento);
     const fields = [

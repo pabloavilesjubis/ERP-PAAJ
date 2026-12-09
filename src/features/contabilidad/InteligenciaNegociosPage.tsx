@@ -6,6 +6,7 @@ import { KpiCard } from '@/components/ui/KpiCard';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { IVA_RATE, MONTHS } from '@/config/constants';
 import { fmt, inPeriod, inYear, num } from '@/lib/utils/format';
+import { sumarDesgloseFcf } from '@/lib/utils/tax';
 import { useDataStore } from '@/stores/data.store';
 
 /**
@@ -51,7 +52,8 @@ export function InteligenciaNegociosPage() {
     const vt = vigentes(data.ventasContribuyente).filter(v => inYear(v.fecha, year));
     const cp = data.compras.filter(c => inYear(c.fecha, year));
 
-    const totalVentasFCF = vc.reduce((s, r) => s + num(r.monto), 0);
+    const fcf = sumarDesgloseFcf(vc);
+    const totalVentasFCF = fcf.total;
     const totalVentasCCFGravado = vt.reduce((s, r) => s + num(r.gravado), 0);
     const totalVentasCCFExento = vt.reduce((s, r) => s + num(r.exento), 0);
     const totalVentas = totalVentasFCF + totalVentasCCFGravado + totalVentasCCFExento;
@@ -60,13 +62,13 @@ export function InteligenciaNegociosPage() {
     const totalIvaCredito = cp.reduce((s, r) => s + num(r.ivaCredito), 0);
 
     // IVA débito: 13% de las ventas gravadas (FE viene con IVA dentro, separamos; CCF base x 13%)
-    const ivaDebitoFCF = totalVentasFCF * IVA_RATE / (1 + IVA_RATE);
+    const ivaDebitoFCF = fcf.iva; // la parte exenta de las facturas no lleva IVA
     const ivaDebitoCCF = totalVentasCCFGravado * IVA_RATE;
     const ivaDebito = ivaDebitoFCF + ivaDebitoCCF;
     const ivaNeto = ivaDebito - totalIvaCredito;
 
     // Margen aproximado (no es ganancia neta, es contribución bruta)
-    const baseVentas = totalVentasFCF / 1.13 + totalVentasCCFGravado + totalVentasCCFExento;
+    const baseVentas = (fcf.total - fcf.iva) + totalVentasCCFGravado + totalVentasCCFExento;
     const baseCompras = totalCompras - totalIvaCredito;
     const margenBruto = baseVentas - baseCompras;
 
@@ -115,9 +117,8 @@ export function InteligenciaNegociosPage() {
   /* ───── Tendencia mensual (12 meses) ───── */
   const monthlyTrend = useMemo(() => {
     return Array.from({ length: 12 }, (_, mi) => {
-      const ventasFCF = vigentes(data.ventasConsumidor)
-        .filter(v => inPeriod(v.fecha, mi, year))
-        .reduce((s, r) => s + num(r.monto), 0);
+      const fcfMes = sumarDesgloseFcf(vigentes(data.ventasConsumidor).filter(v => inPeriod(v.fecha, mi, year)));
+      const ventasFCF = fcfMes.total;
       const ventasCCF = vigentes(data.ventasContribuyente)
         .filter(v => inPeriod(v.fecha, mi, year))
         .reduce((s, r) => s + num(r.gravado) + num(r.exento), 0);
@@ -127,7 +128,7 @@ export function InteligenciaNegociosPage() {
       const ivaCred = data.compras
         .filter(c => inPeriod(c.fecha, mi, year))
         .reduce((s, r) => s + num(r.ivaCredito), 0);
-      const ivaDeb = (ventasFCF * IVA_RATE / (1 + IVA_RATE))
+      const ivaDeb = fcfMes.iva
         + (vigentes(data.ventasContribuyente).filter(v => inPeriod(v.fecha, mi, year)).reduce((s, r) => s + num(r.gravado), 0) * IVA_RATE);
       return {
         label: MONTHS[mi].slice(0, 3),

@@ -7,6 +7,7 @@ import { KpiCard } from '@/components/ui/KpiCard';
 import { SectionHeader } from '@/components/ui/SectionHeader';
 import { IVA_RATE } from '@/config/constants';
 import { displayDate, fmt, inDateRange, num } from '@/lib/utils/format';
+import { desgloseFcf, sumarDesgloseFcf } from '@/lib/utils/tax';
 import { useDataStore } from '@/stores/data.store';
 
 type Tab = 'ccf' | 'fcf';
@@ -186,8 +187,10 @@ function FcfTab() {
       .sort((a, b) => b.fecha.localeCompare(a.fecha));
   }, [data.ventasConsumidor, vendedor, desde, hasta, search]);
 
-  const totalMonto = vigentes(filtered).reduce((s, r) => s + num(r.monto), 0);
-  const totalIva = totalMonto * IVA_RATE / (1 + IVA_RATE);
+  // La parte exenta de una factura no lleva IVA: se desglosa por documento.
+  const desglose = sumarDesgloseFcf(vigentes(filtered));
+  const totalMonto = desglose.total;
+  const totalIva = desglose.iva;
   const baseTotal = totalMonto - totalIva;
 
   return (
@@ -230,9 +233,10 @@ function FcfTab() {
               )}
               {filtered.map(r => {
                 const m = r.metadata ?? {};
-                const total = num(r.monto);
-                const subtotal = m.subtotal != null ? num(m.subtotal) : total / 1.13;
-                const iva = m.iva != null ? num(m.iva) : total - subtotal;
+                const d = desgloseFcf(r);
+                const total = d.total;
+                const iva = d.iva;
+                const subtotal = total - iva;
                 return (
                   <tr key={r.id}>
                     <td className="muted">{displayDate(r.fecha)}</td>

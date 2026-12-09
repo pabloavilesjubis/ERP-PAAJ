@@ -231,7 +231,10 @@ export function DashboardPage() {
 
       <div className="tax-card" style={{ marginBottom: 'var(--s-4)' }}>
         <div className="tax-card-title">Desglose de impuestos · {periodLabel}</div>
-        <TaxRow label="Ventas al consumidor (gravadas)" sub={`Factura electrónica · ${summary.countVc} registros · sin el 13 % incluido`} value={fmt(summary.totalVentasConsumidor)} />
+        <TaxRow label="Ventas al consumidor (gravadas)" sub={`Factura electrónica · ${summary.countVc} registros · sin el 13 % incluido`} value={fmt(summary.totalVentasConsumidorGravado)} />
+        {summary.totalVentasConsumidorExento > 0 && (
+          <TaxRow label="Ventas al consumidor (exentas)" sub="Ítems exentos de IVA · no generan débito" value={fmt(summary.totalVentasConsumidorExento)} />
+        )}
         <TaxRow label="Ventas al contribuyente (gravadas)" sub={`CCF · ${summary.countVt} registros`} value={fmt(summary.totalVentasContribuyenteGravado)} />
         <TaxRow label="IVA débito (13%)" sub="13 % incluido en las facturas + 13 % de los CCF · sin invalidadas" value={fmt(summary.ivaDebito)} variant="debit" />
         <TaxRow label="IVA crédito fiscal" sub="De compras registradas" value={`− ${fmt(summary.ivaCredito)}`} variant="credit" />

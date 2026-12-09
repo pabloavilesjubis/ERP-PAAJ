@@ -68,6 +68,24 @@ describe.skipIf(!hasDb)('ventas y compras contabilizadas, CxC y CxP', () => {
     expect((after.get('2.1.02') ?? 0) - (before.get('2.1.02') ?? 0)).toBe(-13);
   });
 
+  it('FCF exenta (031): sin IVA débito, va a ventas exentas; y la posición fiscal no la cuenta', async () => {
+    const before = await balances(app, t);
+    const id = await venta(t.tenantId, { monto: 500, iva: 0, fecha: '2026-09-10', metadata: { iva: '0.00', exento: '500.00' } });
+    expect((await posting(t.tenantId, 'ventas', id))?.status).toBe('contabilizado');
+    // FCF sincronizada vieja: sin metadata.exento, pero con IVA 13 sobre 113 → 50 exento
+    await venta(t.tenantId, { monto: 163, iva: 13, fecha: '2026-09-11', metadata: { iva: '13.00' } });
+    const after = await balances(app, t);
+    const d = (code: string) => Math.round(((after.get(code) ?? 0) - (before.get(code) ?? 0)) * 100) / 100;
+    expect(d('1.1.01.01')).toBe(663);
+    expect(d('2.1.02')).toBe(-13);     // sólo el IVA de la parte gravada
+    expect(d('5.1')).toBe(-100);       // ventas gravadas netas
+    const { query } = await db();
+    const fm = await query<{ p: { debito: number; ventas_netas: number } }>(
+      `SELECT accounting.fiscal_month_raw($1, '2026-09-01') AS p`, [t.tenantId]);
+    expect(Number(fm.rows[0]!.p.debito)).toBe(13);
+    expect(Number(fm.rows[0]!.p.ventas_netas)).toBe(650);
+  });
+
   let ccfId: number;
   it('CCF al crédito con retención de renta: documento en CxC por el neto a cobrar', async () => {
     ccfId = await venta(t.tenantId, { kind: 'contribuyente', gravado: 1000, exento: 0, iva: 130, cliente_nombre: 'Cliente Grande S.A.',

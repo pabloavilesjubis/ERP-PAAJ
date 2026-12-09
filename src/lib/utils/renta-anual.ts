@@ -5,9 +5,10 @@
  * anticipado (retenciones de renta que le hicieron los clientes y pago a cuenta
  * del 1.75 % del F-14). Es una estimación de apoyo, no la declaración.
  */
-import { IVA_RATE, PAGO_CUENTA_RATE } from '@/config/constants';
+import { PAGO_CUENTA_RATE } from '@/config/constants';
 import type { Compra, VentaConsumidor, VentaContribuyente } from '@/types/domain';
 import { num } from './format';
+import { desgloseFcf } from './tax';
 import { esPrefactura } from './vigentes';
 
 export interface Tramo { desde: number; tasa: number; sobreExceso: number; cuotaFija: number }
@@ -67,7 +68,8 @@ export function estimarRentaAnual(args: {
   const cp = args.compras.filter(r => inYear(r.fecha) && !anulado(r.metadata));
 
   // Ingresos sin IVA: la factura de consumidor final lo trae incluido
-  const ingresosVc = vc.reduce((s, r) => s + num(r.monto) / (1 + IVA_RATE), 0);
+  // (la parte exenta no lleva IVA: ingreso = total − IVA del documento)
+  const ingresosVc = vc.reduce((s, r) => { const d = desgloseFcf(r); return s + d.total - d.iva; }, 0);
   // Una nota de crédito (05) resta
   const sg = (r: VentaContribuyente) => (r.metadata?.tipoDocumento === '05' ? -1 : 1);
   const ingresosVt = vt.reduce((s, r) => s + sg(r) * (num(r.gravado) + num(r.exento)), 0);

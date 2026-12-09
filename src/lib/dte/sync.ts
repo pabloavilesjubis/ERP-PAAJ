@@ -237,6 +237,8 @@ function dteToVentaConsumidor(rec: DteListedRecord): VentaConsumidor {
       cliente: receptor?.nombre,
       subtotal: subtotal.toFixed(2),
       iva: iva.toFixed(2),
+      // Parte exenta (ítems sin IVA): sin esto la venta se trataría como gravada.
+      exento: (resumen.totalExenta ?? 0).toFixed(2),
       documentoJws: rec.documento_jws,
       anulado: rec.estado === 'ANULADO',
       codigoEventoAnulacion: rec.anulacion?.codigo_generacion_evento,

@@ -3,8 +3,65 @@ import type { Compra, VentaConsumidor, VentaContribuyente } from '@/types/domain
 import { matchesPeriod, num } from './format';
 import { vigentes } from './vigentes';
 
+/**
+ * Desglose de una factura de consumidor final (FCF, monto con IVA incluido) en su parte
+ * EXENTA, GRAVADA (neta, sin IVA) e IVA. Una FCF puede ser total o parcialmente exenta
+ * (ítems marcados «Exento de IVA»): esa parte NO lleva 13 %, así que nunca se puede
+ * sacar el IVA como monto × 13/113 sin mirar el documento.
+ *
+ * Fuente de verdad, en orden:
+ *  1. metadata.exento (+ metadata.iva) — lo guarda el POS y la sincronización de DTE.
+ *  2. metadata.iva sin exento (DTE viejos): la parte con IVA es iva × 113/13 y el resto
+ *     es exento (p. ej. iva = 0 → todo exento).
+ *  3. Sin datos del DTE (venta manual): todo gravado con IVA incluido.
+ */
+export interface DesgloseFcf {
+  total: number;
+  exento: number;
+  /** Venta gravada SIN IVA (base imponible). */
+  gravado: number;
+  iva: number;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+const tieneValor = (x: unknown) => x != null && String(x).trim() !== '';
+
+export function desgloseFcf(v: Pick<VentaConsumidor, 'monto' | 'metadata'>): DesgloseFcf {
+  const total = num(v.monto);
+  const m = v.metadata ?? {};
+  let exento: number;
+  let iva: number;
+  if (tieneValor(m.exento)) {
+    exento = Math.min(Math.max(num(m.exento), 0), total);
+    iva = tieneValor(m.iva) ? num(m.iva) : ((total - exento) * IVA_RATE) / (1 + IVA_RATE);
+  } else if (tieneValor(m.iva)) {
+    iva = num(m.iva);
+    const gravadoConIva = (iva * (1 + IVA_RATE)) / IVA_RATE;
+    exento = total - gravadoConIva;
+    // El IVA viene redondeado a centavos: diferencias de centavos no son una venta exenta.
+    if (exento < 0.05) exento = 0;
+  } else {
+    exento = 0;
+    iva = (total * IVA_RATE) / (1 + IVA_RATE);
+  }
+  exento = round2(exento);
+  iva = round2(iva);
+  return { total, exento, gravado: round2(total - exento - iva), iva };
+}
+
+/** Suma los desgloses de varias FCF. */
+export function sumarDesgloseFcf(rows: Array<Pick<VentaConsumidor, 'monto' | 'metadata'>>): DesgloseFcf {
+  return rows.reduce<DesgloseFcf>((acc, r) => {
+    const d = desgloseFcf(r);
+    return { total: acc.total + d.total, exento: acc.exento + d.exento, gravado: acc.gravado + d.gravado, iva: acc.iva + d.iva };
+  }, { total: 0, exento: 0, gravado: 0, iva: 0 });
+}
+
 export interface TaxSummary {
+  /** Ventas a consumidor final SIN IVA (gravadas netas + exentas). */
   totalVentasConsumidor: number;
+  totalVentasConsumidorGravado: number;
+  totalVentasConsumidorExento: number;
   totalVentasContribuyenteGravado: number;
   totalVentasContribuyenteExento: number;
   totalVentasContribuyente: number;
@@ -44,16 +101,19 @@ export function computeTaxSummary(args: {
   // Una nota de crédito (05) resta
   const sg = (r: VentaContribuyente) => (r.metadata?.tipoDocumento === '05' ? -1 : 1);
 
-  // La factura de consumidor final trae el IVA incluido: la venta gravada es el monto sin IVA
-  const totalConsumidorConIva = vc.reduce((s, r) => s + num(r.monto), 0);
-  const totalVentasConsumidor = baseSinIva(totalConsumidorConIva);
+  // La factura de consumidor final trae el IVA incluido sólo en su parte gravada: la parte
+  // exenta no lleva IVA (desgloseFcf).
+  const fcf = sumarDesgloseFcf(vc);
+  const totalVentasConsumidorGravado = fcf.gravado;
+  const totalVentasConsumidorExento = fcf.exento;
+  const totalVentasConsumidor = fcf.gravado + fcf.exento;
   const totalVentasContribuyenteGravado = vt.reduce((s, r) => s + sg(r) * num(r.gravado), 0);
   const totalVentasContribuyenteExento = vt.reduce((s, r) => s + sg(r) * num(r.exento), 0);
   const totalVentasContribuyente = totalVentasContribuyenteGravado + totalVentasContribuyenteExento;
   const totalVentas = totalVentasConsumidor + totalVentasContribuyente;
   const totalCompras = cp.reduce((s, r) => s + num(r.monto), 0);
 
-  const ivaDebito = (totalConsumidorConIva - totalVentasConsumidor) + totalVentasContribuyenteGravado * IVA_RATE;
+  const ivaDebito = fcf.iva + totalVentasContribuyenteGravado * IVA_RATE;
   const ivaCredito = cp.reduce((s, r) => s + num(r.ivaCredito), 0);
   const ivaNeto = ivaDebito - ivaCredito;
 
@@ -72,6 +132,8 @@ export function computeTaxSummary(args: {
 
   return {
     totalVentasConsumidor,
+    totalVentasConsumidorGravado,
+    totalVentasConsumidorExento,
     totalVentasContribuyenteGravado,
     totalVentasContribuyenteExento,
     totalVentasContribuyente,

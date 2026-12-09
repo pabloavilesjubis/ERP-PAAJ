@@ -283,8 +283,12 @@ export function pdfDataFromDteJson(parsed: Record<string, unknown> | null, args:
   const ivaFromTributos = tributos
     .filter(t => t.codigo === '20')
     .reduce((s, t) => s + Number(t.valor ?? 0), 0);
-  const ivaCalc = ivaFromResumen || ivaFromTributos
-    || (tipo === 'fcf' ? +(args.total * 0.13 / 1.13).toFixed(2) : 0);
+  // Un totalIva = 0 en el DTE es un dato (venta exenta), no un faltante: sólo se estima el
+  // 13 % incluido cuando el DTE no trae el IVA, y sólo sobre la parte GRAVADA.
+  const gravadaItems = items.reduce((s, it) => s + Number(it.ventaGravada ?? 0), 0);
+  const ivaCalc = resumen.totalIva != null
+    ? ivaFromResumen
+    : ivaFromTributos || (tipo === 'fcf' ? +(gravadaItems * 0.13 / 1.13).toFixed(2) : 0);
   const sinIvaSeparado = tipo === 'fcf' || tipo === 'fex' || tipo === 'fse';
 
   const pagosRaw = (resumen.pagos as Obj[] | null | undefined) ?? [];

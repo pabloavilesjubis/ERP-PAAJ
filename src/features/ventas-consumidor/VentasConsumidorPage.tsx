@@ -15,6 +15,7 @@ import { dedupePosImports, parsePosCsv } from '@/lib/utils/csv-pos-importer';
 import {
   buildAnexoConsumidorFinal, downloadReporte, makeReporteFromAnexo,
 } from '@/lib/utils/anexo-consumidor-final';
+import { desgloseFcf, sumarDesgloseFcf } from '@/lib/utils/tax';
 import { useDataStore } from '@/stores/data.store';
 import { usePeriodStore } from '@/stores/period.store';
 import type { ReporteGenerado, VentaConsumidor } from '@/types/domain';
@@ -96,8 +97,10 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
 
   const rows = data.ventasConsumidor.filter(r => !esPrefactura(r) && matchesPeriod(r.fecha, mode, month, year));
   // Las facturas invalidadas se listan, pero no suman
-  const totalMonto = vigentes(rows).reduce((s, r) => s + num(r.monto), 0);
-  const totalIva = totalMonto * IVA_RATE / (1 + IVA_RATE);   // el monto trae el IVA incluido
+  // El IVA sale del propio documento: la parte exenta de una factura no lleva 13 %.
+  const desglose = sumarDesgloseFcf(vigentes(rows));
+  const totalMonto = desglose.total;
+  const totalIva = desglose.iva;
   const hasPosData = rows.some(r => r.metadata?.source === 'pos');
 
   function openNew() {
@@ -240,7 +243,7 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
         </div>
       )}
 
-      <StatusStrip rows={rows} totalMonto={totalMonto} totalIva={totalIva} />
+      <StatusStrip rows={rows} totalMonto={totalMonto} totalIva={totalIva} base={desglose.gravado} exento={desglose.exento} />
 
       <div className="table-wrap">
         <div className="table-scroll">
@@ -252,7 +255,8 @@ function MovimientosTab({ data, setCollection, mode, month, year }: MovimientosP
             <div className="table-totals">
               <div className="total-item">Total: <strong>{fmt(totalMonto)}</strong></div>
               <div className="total-item">IVA débito: <strong style={{ color: 'var(--danger-text)' }}>{fmt(totalIva)}</strong></div>
-              <div className="total-item">Base: <strong>{fmt(totalMonto / 1.13)}</strong></div>
+              <div className="total-item">Base gravada: <strong>{fmt(desglose.gravado)}</strong></div>
+              {desglose.exento > 0 && <div className="total-item">Exento: <strong>{fmt(desglose.exento)}</strong></div>}
             </div>
             <div className="caption">{rows.length} registros</div>
           </div>
@@ -492,16 +496,19 @@ function SimpleTable({
         {rows.length === 0 && (
           <tr><td colSpan={6}><EmptyState title="Sin ventas registradas" description="Agrega tu primera venta o importa un reporte POS." /></td></tr>
         )}
-        {rows.map(r => (
-          <tr key={r.id}>
-            <td className="muted">{displayDate(r.fecha)}</td>
-            <td>{r.descripcion}</td>
-            <td className="num">{fmt(r.monto)}</td>
-            <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(num(r.monto) * IVA_RATE / (1 + IVA_RATE))}</td>
-            <td className="num">{fmt(num(r.monto) / 1.13)}</td>
-            <td><DteVentaAcciones coleccion="ventasConsumidor" venta={r} onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
-          </tr>
-        ))}
+        {rows.map(r => {
+          const d = desgloseFcf(r);
+          return (
+            <tr key={r.id}>
+              <td className="muted">{displayDate(r.fecha)}</td>
+              <td>{r.descripcion}</td>
+              <td className="num">{fmt(r.monto)}</td>
+              <td className="num" style={{ color: 'var(--danger-text)' }}>{fmt(d.iva)}</td>
+              <td className="num">{fmt(d.total - d.iva)}</td>
+              <td><DteVentaAcciones coleccion="ventasConsumidor" venta={r} onEdit={() => onEdit(r)} onDelete={() => onDelete(r.id)} /></td>
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -530,9 +537,10 @@ function PosLikeTable({
         )}
         {rows.map(r => {
           const m = r.metadata ?? {};
-          const total = num(r.monto);
-          const subtotal = m.subtotal != null ? num(m.subtotal) : total / 1.13;
-          const iva = m.iva != null ? num(m.iva) : total * IVA_RATE / (1 + IVA_RATE);
+          const d = desgloseFcf(r);
+          const total = d.total;
+          const iva = d.iva;
+          const subtotal = total - iva;
           return (
             <tr key={r.id} className={esVigente(r) ? undefined : 'is-void'}>
               <DteCells meta={m} fecha={r.fecha} />
@@ -557,8 +565,10 @@ function PosLikeTable({
 }
 
 /** Franja de totales «Ledger»: total, base, IVA y estado de los DTE del período. */
-export function StatusStrip({ rows, totalMonto, totalIva, base }: {
-  rows: Array<{ metadata?: unknown }>; totalMonto: number; totalIva: number; base?: number;
+export function StatusStrip({ rows, totalMonto, totalIva, base, exento = 0 }: {
+  rows: Array<{ metadata?: unknown }>; totalMonto: number; totalIva: number;
+  /** Base gravada sin IVA. */ base?: number;
+  /** Ventas exentas (no llevan IVA). */ exento?: number;
 }) {
   const vig = vigentes(rows).length;
   const inv = rows.length - vig;
@@ -572,7 +582,7 @@ export function StatusStrip({ rows, totalMonto, totalIva, base }: {
       <div>
         <span className="lbl">Base imponible</span>
         <span className="val">{fmt(base ?? totalMonto / 1.13)}</span>
-        <span className="sub">Subtotal sin IVA</span>
+        <span className="sub">{exento > 0 ? `Gravado sin IVA · Exento ${fmt(exento)}` : 'Subtotal sin IVA'}</span>
       </div>
       <div>
         <span className="lbl">IVA débito 13%</span>
