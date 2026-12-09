@@ -835,6 +835,8 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
     rows.push({ k: 'Descuentos', v: descTotal, kind: 'minus' });
     rows.push({ k: 'Sub-total', v: t.subtotal, kind: 'sec' });
     if (ivaSeparado) rows.push({ k: 'IVA 13 %', v: t.iva, kind: 'plus' });
+    // FCF: precios con IVA incluido → el IVA se informa en su fila, sin (+): ya está en el total.
+    if (esFcf) rows.push({ k: 'IVA 13 %', v: t.iva });
     rows.push({ k: 'Monto total de la operación', v: t.montoTotalOperacion ?? (ivaSeparado ? t.subtotal + t.iva : t.subtotal), kind: 'sec' });
     if (ivaSeparado) rows.push({ k: 'IVA percibido 1 %', v: t.ivaPercibido ?? 0, kind: 'plus' });
     rows.push({ k: 'IVA retenido 1 %', v: t.retencionIva ?? 0, kind: 'minus' });
@@ -844,8 +846,7 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
 
   const tw = 74, tx = W - M - tw;
   const rH = 5;
-  const noteH = esFcf ? 7 : 0;
-  const totH = rows.length * rH + 9.5 + noteH;
+  const totH = rows.length * rH + 9.5;
 
   // Columna izquierda: letras, condición/pagos/observaciones, firmas
   const lw = CW - tw - 5;
@@ -932,20 +933,12 @@ export async function buildDtePdf(data: PdfData): Promise<jsPDF> {
   });
   fill(C.navy);
   const gH = 9.5;
-  if (noteH) doc.rect(tx, ty3, tw, gH, 'F');
-  else { doc.roundedRect(tx, ty3, tw, gH, 2, 2, 'F'); doc.rect(tx, ty3, tw, 2, 'F'); }
+  doc.roundedRect(tx, ty3, tw, gH, 2, 2, 'F'); doc.rect(tx, ty3, tw, 2, 'F');
   font('bold', 8); color(C.white);
   doc.text('TOTAL A PAGAR', tx + 3.5, ty3 + 6.1, { charSpace: 0.2 });
   font('bold', 12.5);
   doc.text(money(t.total), W - M - 3.5, ty3 + 6.6, { align: 'right' });
   ty3 += gH;
-  if (noteH) {
-    fill(C.blueSoft);
-    doc.roundedRect(tx, ty3, tw, noteH, 2, 2, 'F'); doc.rect(tx, ty3, tw, 2, 'F');
-    font('normal', 6.3); color(C.muted);
-    doc.text(`Precios con IVA incluido. IVA 13 % contenido en`, tx + 3.5, ty3 + 3);
-    doc.text(`las ventas gravadas: ${money(t.iva)}`, tx + 3.5, ty3 + 5.6);
-  }
   y = Math.max(by + box3H, y + totH) + 4;
   void y;
 
